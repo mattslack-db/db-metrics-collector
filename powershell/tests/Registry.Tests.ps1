@@ -1,43 +1,28 @@
 BeforeAll { Import-Module (Join-Path $PSScriptRoot '..' 'DbMetrics' 'DbMetrics.psd1') -Force }
 
-Describe 'Get-DbServiceNames' {
-    It 'returns all 6 Azure services in sorted order' {
-        $names = Get-DbServiceNames
+Describe 'Get-DbTypeNames' {
+    It 'returns the 6 Azure db_type values of collector 2.0 in sorted order' {
+        $names = Get-DbTypeNames
         $names.Count | Should -Be 6
-        $expected = @('cosmos-postgres', 'mysql-flexible', 'postgres-flexible', 'single-server', 'sql-database', 'sql-managed-instance')
+        $expected = @('azure-cosmos-postgres', 'azure-flexible', 'azure-mysql-flexible', 'azure-single', 'azure-sql-database', 'azure-sql-mi')
         $names | Should -Be $expected
     }
 }
 
-Describe 'Service metadata' {
-    It 'postgres-flexible has correct required params' {
-        $names = Get-DbServiceNames
-        $names -contains 'postgres-flexible' | Should -Be $true
+Describe 'Get-DbTypeMetadata' {
+    It 'maps each db_type to its engine and implementation' {
+        $m = Get-DbTypeMetadata -DbType 'azure-sql-mi'
+        $m.SourceEngine | Should -Be 'sqlserver'
+        $m.Implementation | Should -Be 'sql-managed-instance'
+        (Get-DbTypeMetadata -DbType 'azure-flexible').Implementation | Should -Be 'postgres-flexible'
     }
 
-    It 'mysql-flexible has correct required params' {
-        $names = Get-DbServiceNames
-        $names -contains 'mysql-flexible' | Should -Be $true
+    It 'gives azure-single a fixed PostgreSQL sub_engine' {
+        (Get-DbTypeMetadata -DbType 'azure-single').FixedParams.sub_engine | Should -Be 'postgresql'
     }
 
-    It 'cosmos-postgres has correct required params' {
-        $names = Get-DbServiceNames
-        $names -contains 'cosmos-postgres' | Should -Be $true
-    }
-
-    It 'sql-database has correct required params' {
-        $names = Get-DbServiceNames
-        $names -contains 'sql-database' | Should -Be $true
-    }
-
-    It 'sql-managed-instance has correct required params' {
-        $names = Get-DbServiceNames
-        $names -contains 'sql-managed-instance' | Should -Be $true
-    }
-
-    It 'single-server has correct required params' {
-        $names = Get-DbServiceNames
-        $names -contains 'single-server' | Should -Be $true
+    It 'rejects an unknown db_type' {
+        { Get-DbTypeMetadata -DbType 'aws-rds' } | Should -Throw -ExpectedMessage '*unknown db_type*'
     }
 }
 
@@ -45,7 +30,7 @@ Describe 'Resolve-Provider' {
     It 'accepts a valid postgres-flexible target' {
         $target = @{
             name = 'test-pg'
-            service = 'postgres-flexible'
+            db_type = 'azure-flexible'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -58,7 +43,7 @@ Describe 'Resolve-Provider' {
     It 'accepts a valid mysql-flexible target' {
         $target = @{
             name = 'test-mysql'
-            service = 'mysql-flexible'
+            db_type = 'azure-mysql-flexible'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -71,7 +56,7 @@ Describe 'Resolve-Provider' {
     It 'accepts a valid cosmos-postgres target' {
         $target = @{
             name = 'test-cosmos'
-            service = 'cosmos-postgres'
+            db_type = 'azure-cosmos-postgres'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -84,7 +69,7 @@ Describe 'Resolve-Provider' {
     It 'accepts a valid sql-database target' {
         $target = @{
             name = 'test-sql'
-            service = 'sql-database'
+            db_type = 'azure-sql-database'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -98,7 +83,7 @@ Describe 'Resolve-Provider' {
     It 'accepts a valid sql-managed-instance target' {
         $target = @{
             name = 'test-sqlmi'
-            service = 'sql-managed-instance'
+            db_type = 'azure-sql-mi'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -111,48 +96,47 @@ Describe 'Resolve-Provider' {
     It 'accepts a valid single-server target' {
         $target = @{
             name = 'test-single'
-            service = 'single-server'
+            db_type = 'azure-single'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
                 server_name = 'single-server'
-                sub_engine = 'postgres'
             }
         }
         { Resolve-Provider $target } | Should -Not -Throw
     }
 
-    It 'throws on unknown service' {
+    It 'throws on unknown db_type' {
         $target = @{
             name = 'test'
-            service = 'unknown-service'
+            db_type = 'unknown-service'
             params = @{}
         }
         { Resolve-Provider $target } | Should -Throw
     }
 
-    It 'throws on unknown service and names the service' {
+    It 'throws on unknown db_type and names it' {
         $target = @{
             name = 'my-target'
-            service = 'unknown-service'
+            db_type = 'unknown-service'
             params = @{}
         }
         { Resolve-Provider $target } | Should -Throw -ExpectedMessage "*unknown-service*"
     }
 
-    It 'throws on unknown service and lists known services' {
+    It 'throws on unknown db_type and lists known db_types' {
         $target = @{
             name = 'my-target'
-            service = 'unknown-service'
+            db_type = 'unknown-service'
             params = @{}
         }
-        { Resolve-Provider $target } | Should -Throw -ExpectedMessage "*postgres-flexible*"
+        { Resolve-Provider $target } | Should -Throw -ExpectedMessage "*azure-flexible*"
     }
 
     It 'throws on missing required param and names the param' {
         $target = @{
             name = 'test-pg'
-            service = 'postgres-flexible'
+            db_type = 'azure-flexible'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -165,7 +149,7 @@ Describe 'Resolve-Provider' {
     It 'throws on missing required param and names the target' {
         $target = @{
             name = 'my-server'
-            service = 'postgres-flexible'
+            db_type = 'azure-flexible'
             params = @{
                 subscription = 'sub-1'
                 # resource_group and server_name are missing
@@ -177,7 +161,7 @@ Describe 'Resolve-Provider' {
     It 'throws on missing multiple required params' {
         $target = @{
             name = 'test-sql'
-            service = 'sql-database'
+            db_type = 'azure-sql-database'
             params = @{
                 subscription = 'sub-1'
                 # resource_group, server_name, database are missing
@@ -189,7 +173,7 @@ Describe 'Resolve-Provider' {
     It 'cosmos-postgres requires cluster_name not server_name' {
         $target = @{
             name = 'test-cosmos'
-            service = 'cosmos-postgres'
+            db_type = 'azure-cosmos-postgres'
             params = @{
                 subscription = 'sub-1'
                 resource_group = 'rg-1'
@@ -198,20 +182,6 @@ Describe 'Resolve-Provider' {
             }
         }
         { Resolve-Provider $target } | Should -Throw -ExpectedMessage "*cluster_name*"
-    }
-
-    It 'single-server requires sub_engine not just server_name' {
-        $target = @{
-            name = 'test-single'
-            service = 'single-server'
-            params = @{
-                subscription = 'sub-1'
-                resource_group = 'rg-1'
-                server_name = 'single-server'
-                # sub_engine is missing
-            }
-        }
-        { Resolve-Provider $target } | Should -Throw -ExpectedMessage "*sub_engine*"
     }
 }
 

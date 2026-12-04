@@ -103,7 +103,7 @@ def _make_target() -> Target:
     return Target(
         name="t",
         cloud="aws",
-        service="rds",
+        db_type="aws-rds",
         params={"profile": "p", "region": "r", "identifier": "mydb"},
     )
 
@@ -292,13 +292,13 @@ def test_collect_has_no_databases_key():
 def test_rds_registered_in_services():
     from db_metrics.providers import registry
 
-    assert "rds" in registry.SERVICES
+    assert "rds" in registry.IMPLEMENTATIONS
 
 
 def test_rds_registry_cloud_is_aws():
     from db_metrics.providers import registry
 
-    assert registry.SERVICES["rds"]["cloud"] == "aws"
+    assert registry.IMPLEMENTATIONS["rds"]["cloud"] == "aws"
 
 
 def test_rds_registry_required_params():
@@ -306,7 +306,7 @@ def test_rds_registry_required_params():
 
     # profile/region are optional (resolved from the default AWS profile or
     # AWS_REGION/AWS_DEFAULT_REGION); only the instance identifier is required.
-    required = set(registry.SERVICES["rds"]["required_params"])
+    required = set(registry.IMPLEMENTATIONS["rds"]["required_params"])
     assert required == {"identifier"}
 
 
@@ -422,7 +422,7 @@ def _make_aurora_target() -> Target:
     return Target(
         name="t",
         cloud="aws",
-        service="aurora",
+        db_type="aws-aurora",
         params={"profile": "p", "region": "r", "cluster_identifier": "myclu"},
     )
 

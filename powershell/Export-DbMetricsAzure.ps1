@@ -9,9 +9,10 @@
     Python db-metrics-azure CLI.  Imports the DbMetrics module and delegates
     all work to Invoke-Run, which returns an exit code (0 ok / 1 error / 2 usage).
 
-.PARAMETER Service
-    Azure service, e.g. postgres-flexible, mysql-flexible, sql-database.
-    Required when -Config is not specified.
+.PARAMETER DbType
+    Source platform, in the Lakebase Toolkit's vocabulary: azure-flexible,
+    azure-single, azure-cosmos-postgres, azure-mysql-flexible, azure-sql-database
+    or azure-sql-mi. Required when -Config is not specified.
 
 .PARAMETER Subscription
     Azure subscription GUID or display name.
@@ -20,20 +21,17 @@
     Azure resource group name.
 
 .PARAMETER ServerName
-    Azure server / instance name (postgres-flexible, mysql-flexible, sql-database,
-    single-server).
+    Azure server name (azure-flexible, azure-mysql-flexible, azure-sql-database,
+    azure-single).
 
 .PARAMETER Database
-    Database name (sql-database only).
-
-.PARAMETER SubEngine
-    Sub-engine for single-server: 'postgresql' or 'mysql'.
+    Database name (azure-sql-database only).
 
 .PARAMETER ClusterName
-    Cluster name (cosmos-postgres only).
+    Cluster name (azure-cosmos-postgres only).
 
 .PARAMETER InstanceName
-    Managed-instance name (sql-managed-instance only).
+    Managed-instance name (azure-sql-mi only).
 
 .PARAMETER Tenant
     Entra tenant ID override (default: subscription home tenant).
@@ -55,12 +53,12 @@
     single-target flags).
 #>
 param(
-    [string]$Service,
+    [ValidateSet('azure-flexible', 'azure-single', 'azure-cosmos-postgres', 'azure-mysql-flexible', 'azure-sql-database', 'azure-sql-mi')]
+    [string]$DbType,
     [string]$Subscription,
     [string]$ResourceGroup,
     [string]$ServerName,
     [string]$Database,
-    [string]$SubEngine,
     [string]$ClusterName,
     [string]$InstanceName,
     [string]$Tenant,

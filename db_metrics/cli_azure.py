@@ -11,16 +11,13 @@ import sys
 from dataclasses import dataclass
 
 from . import cli_core
-from .providers.registry import services_for_cloud
+from .platforms import db_types_for_cloud
 
 try:
     from .providers.azure.auth import get_credential, resolve_subscription
     _AZURE_AVAILABLE = True
 except ModuleNotFoundError:
     _AZURE_AVAILABLE = False
-
-_ENGINE_TO_SERVICE = {"postgres": "postgres-flexible", "mysql": "mysql-flexible"}
-
 
 @dataclass
 class _AzureCreds:
@@ -34,18 +31,23 @@ def build_parser() -> argparse.ArgumentParser:
         description="Collect Azure database performance metrics and configuration "
                     "for one target (via flags) or many (via --config).")
     cli_core.add_common_arguments(parser)
-    parser.add_argument("--service", default=None, choices=services_for_cloud("azure"),
-                        help="Azure service, e.g. postgres-flexible, sql-database.")
+    parser.add_argument("--db-type", default=None, choices=db_types_for_cloud("azure"),
+                        help="Source platform, in the Lakebase Toolkit's vocabulary, "
+                             "e.g. azure-flexible, azure-sql-database.")
     parser.add_argument("--subscription", default=None,
                         help="Azure subscription GUID or display name.")
     parser.add_argument("--resource-group", default=None, help="Azure resource group name.")
-    parser.add_argument("--server-name", default=None, help="Azure server / instance name.")
-    parser.add_argument("--database", default=None, help="Database name (sql-database).")
+    parser.add_argument("--server-name", default=None,
+                        help="Server name (azure-flexible, azure-single, azure-mysql-flexible, "
+                             "azure-sql-database).")
+    parser.add_argument("--database", default=None,
+                        help="Database name (azure-sql-database).")
+    parser.add_argument("--instance-name", default=None,
+                        help="Managed instance name (azure-sql-mi).")
+    parser.add_argument("--cluster-name", default=None,
+                        help="Cluster name (azure-cosmos-postgres).")
     parser.add_argument("--tenant", default=None,
                         help="Entra tenant ID override (default: subscription home tenant).")
-    parser.add_argument("--engine", choices=["postgres", "mysql"], default="postgres",
-                        help="LEGACY: Flexible Server engine when neither --service nor "
-                             "--config is used (default: postgres).")
     return parser
 
 
@@ -66,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         return cli_core.EXIT_USAGE
     args = build_parser().parse_args(argv)
     return cli_core.run(
-        args, cloud="azure", engine_map=_ENGINE_TO_SERVICE,
+        args, cloud="azure",
         resolve_credentials=lambda t, c: resolve_credentials(t, c, args.tenant))
 
 

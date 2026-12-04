@@ -1,8 +1,10 @@
 {
+  "schema_version": 2,
   "collected_at": "2026-09-12T10:00:00.000000Z",
   "name": "prod-rds",
+  "source_engine": "postgres",
+  "db_type": "aws-rds",
   "cloud": "aws",
-  "service": "rds",
   "resource_scope": "arn:aws:rds:us-east-1:123456789012:db:prod-rds",
   "window": {
     "start": "2026-09-12T09:00:00.000000Z",
@@ -14,7 +16,8 @@
       "name": "prod-rds",
       "class": "db.m6i.large",
       "allocated_storage_gb": 100,
-      "iops": 3000
+      "iops": 3000,
+      "engine": "postgres"
     },
     "metric_scope": {
       "namespace": "AWS/RDS",

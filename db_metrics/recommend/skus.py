@@ -64,23 +64,25 @@ def _aurora_capacity(server: dict) -> Capacity:
     members = server.get("members") or []
     writer = next((m for m in members if m.get("is_writer")), None)
     chosen = writer or (members[0] if members else None)
-    if chosen and chosen.get("class"):
-        return _from_table(_AWS_CLASSES, chosen["class"])
+    member = _from_table(_AWS_CLASSES, chosen["class"]) if chosen and chosen.get("class") else None
+    if member is not None and member.known:
+        return member
+    # Serverless v2 members are instances of class db.serverless, which no table lists.
     sv2 = server.get("serverless_v2")
     if sv2 and sv2.get("max_acu") is not None:
         max_acu = float(sv2["max_acu"])
         return Capacity(None, max_acu * ACU_GB, f"serverless-v2 maxACU={sv2['max_acu']}", True)
-    return Capacity(None, None, "unknown", False)
+    return member or Capacity(None, None, "unknown", False)
 
 
-def capacity_for(cloud: str, service: str, inventory: dict) -> Capacity:
+def capacity_for(cloud: str, implementation: str, inventory: dict) -> Capacity:
     """Resolve source (vCPU, RAM_GB) from inventory; never raises."""
     server = (inventory or {}).get("server") or {}
     if cloud == "azure":
         name = (server.get("sku") or {}).get("name")
         return _from_table(_AZURE_SKUS, name)
     if cloud == "aws":
-        if service == "aurora":
+        if implementation == "aurora":
             return _aurora_capacity(server)
         return _from_table(_AWS_CLASSES, server.get("class"))
     return Capacity(None, None, f"{cloud}:unknown", False)

@@ -8,7 +8,10 @@ import json
 import os
 from dataclasses import dataclass
 
-_REQUIRED_KEYS = ("cloud", "service", "inventory", "metrics", "window")
+from db_metrics.platforms import DB_TYPES
+
+SCHEMA_VERSION = 2
+_REQUIRED_KEYS = ("schema_version", "db_type", "cloud", "inventory", "metrics", "window")
 
 
 class ReportError(Exception):
@@ -26,7 +29,9 @@ class Report:
     data: dict
     display_name: str
     cloud: str
-    service: str
+    db_type: str
+    source_engine: str
+    implementation: str  # the provider code path (the 1.x service id), from platforms.DB_TYPES
 
 
 def discover_reports(paths: list[str]) -> list[str]:
@@ -49,6 +54,8 @@ def load_report(path: str) -> Report:
         raise ReportError(path, f"could not read JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ReportError(path, "top-level JSON is not an object")
+    if "service" in data and "db_type" not in data:
+        raise ReportError(path, "collector 1.x report; re-run it with collector 2.0 (--db-type)")
     missing = [k for k in _REQUIRED_KEYS if k not in data]
     if missing:
         raise ReportError(path, f"missing keys: {', '.join(missing)}")
@@ -56,6 +63,11 @@ def load_report(path: str) -> Report:
         raise ReportError(path, "inventory must be a JSON object (dict)")
     if not isinstance(data["metrics"], list):
         raise ReportError(path, "metrics must be a JSON array (list)")
+    if data["schema_version"] != SCHEMA_VERSION:
+        raise ReportError(path, f"schema_version must be {SCHEMA_VERSION}")
+    platform = DB_TYPES.get(str(data["db_type"]))
+    if platform is None:
+        raise ReportError(path, f"unknown db_type '{data['db_type']}'")
     server = (data.get("inventory") or {}).get("server") or {}
     name = data.get("name") or server.get("name") or data.get("resource_scope") or os.path.basename(path)
     return Report(
@@ -63,5 +75,7 @@ def load_report(path: str) -> Report:
         data=data,
         display_name=str(name),
         cloud=str(data["cloud"]),
-        service=str(data["service"]),
+        db_type=str(data["db_type"]),
+        source_engine=str(data.get("source_engine") or platform["source_engine"]),
+        implementation=platform["implementation"],
     )

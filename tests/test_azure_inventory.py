@@ -58,7 +58,7 @@ def _make_target() -> Target:
     return Target(
         name="t",
         cloud="azure",
-        service="postgres-flexible",
+        db_type="azure-flexible",
         params={"resource_group": "rg", "server_name": "srv"},
     )
 
@@ -332,7 +332,7 @@ def test_adapter_collect_cosmos_postgres(monkeypatch):
     target = Target(
         name="t",
         cloud="azure",
-        service="cosmos-postgres",
+        db_type="azure-cosmos-postgres",
         params={"resource_group": "rg3", "cluster_name": "my-cluster"},
     )
     adapter = AzureInventoryAdapter(object(), "cosmos-postgres", "sub-789")
@@ -360,7 +360,7 @@ def test_adapter_collect_sql_database(monkeypatch):
     target = Target(
         name="t",
         cloud="azure",
-        service="sql-database",
+        db_type="azure-sql-database",
         params={"resource_group": "rg4", "server_name": "sql-srv", "database": "mydb"},
     )
     adapter = AzureInventoryAdapter(object(), "sql-database", "sub-001")
@@ -389,7 +389,7 @@ def test_adapter_collect_sql_managed_instance(monkeypatch):
     target = Target(
         name="t",
         cloud="azure",
-        service="sql-managed-instance",
+        db_type="azure-sql-mi",
         params={"resource_group": "rg5", "instance_name": "my-mi"},
     )
     adapter = AzureInventoryAdapter(object(), "sql-managed-instance", "sub-002")
@@ -422,7 +422,7 @@ def test_adapter_collect_single_server_postgresql(monkeypatch):
     target = Target(
         name="t",
         cloud="azure",
-        service="single-server",
+        db_type="azure-single",
         params={
             "resource_group": "rg6",
             "server_name": "pg-single",
@@ -463,7 +463,7 @@ def test_adapter_collect_single_server_mysql(monkeypatch):
     target = Target(
         name="t",
         cloud="azure",
-        service="single-server",
+        db_type="azure-single",
         params={
             "resource_group": "rg7",
             "server_name": "my-single",
@@ -596,7 +596,7 @@ def test_adapter_collect_raises_on_unknown_service(monkeypatch):
     target = Target(
         name="t",
         cloud="azure",
-        service="unknown-service",
+        db_type="azure-flexible",
         params={"resource_group": "rg", "server_name": "srv"},
     )
     with pytest.raises(ValueError, match="unknown service"):

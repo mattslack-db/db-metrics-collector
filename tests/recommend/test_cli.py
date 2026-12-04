@@ -88,7 +88,9 @@ def test_malformed_metrics_skipped_good_server_still_printed(tmp_path, capsys):
     # Create the malformed fixture inline
     bad = {
         "cloud": "azure",
-        "service": "postgres-flexible",
+        "schema_version": 2,
+        "source_engine": "postgres",
+        "db_type": "azure-flexible",
         "inventory": {},
         "metrics": "oops",
         "window": {},
@@ -106,7 +108,9 @@ def test_malformed_inventory_skipped_good_server_still_printed(tmp_path, capsys)
     shutil.copy(os.path.join(FIX, "azure_pg.json"), tmp_path / "metrics_0_azure_pg.json")
     bad = {
         "cloud": "azure",
-        "service": "postgres-flexible",
+        "schema_version": 2,
+        "source_engine": "postgres",
+        "db_type": "azure-flexible",
         "inventory": [1, 2],
         "metrics": [],
         "window": {},
@@ -164,7 +168,9 @@ def test_processing_error_skipped_not_fatal(tmp_path, capsys):
     shutil.copy(os.path.join(FIX, "azure_pg.json"), tmp_path / "metrics_0_azure_pg.json")
     bad = {
         "cloud": "azure",
-        "service": "postgres-flexible",
+        "schema_version": 2,
+        "source_engine": "postgres",
+        "db_type": "azure-flexible",
         "inventory": {},
         "metrics": [["not", "a", "dict"]],  # list is a valid 'metrics', entries are not
         "window": {},

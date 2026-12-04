@@ -1,12 +1,12 @@
-"""Provider registry: maps (cloud, service) to a (MetricSource, InventoryAdapter) pair.
-
-Task 5 registers exactly two services: postgres-flexible and mysql-flexible.
-Additional services and clouds are added in later tasks.
+"""Provider registry: maps an implementation (the 1.x service id) to a
+(MetricSource, InventoryAdapter) pair. Users select platforms by ``db_type``
+(``platforms.DB_TYPES``); each ``db_type`` names its implementation.
 """
 
 from __future__ import annotations
 
 from db_metrics.models import Target
+from db_metrics.platforms import DB_TYPES
 
 
 # --------------------------------------------------------------------------- #
@@ -17,7 +17,7 @@ from db_metrics.models import Target
 def _build_aws(target: Target, credentials) -> tuple:
     """Construct the AWS provider pair for an RDS or Aurora target.
 
-    Branches on ``target.service`` to set the appropriate CloudWatch dimension
+    Branches on ``target.implementation`` to set the appropriate CloudWatch dimension
     and select the matching inventory adapter.  Sets target.params["dimension_name"]
     and ["dimension_value"] so that CloudWatchSource.discover / query can read them.
     """
@@ -27,7 +27,7 @@ def _build_aws(target: Target, credentials) -> tuple:
         RdsInventoryAdapter,
     )
 
-    if target.service == "aurora":
+    if target.implementation == "aurora":
         dim_name = "DBClusterIdentifier"
         dim_value = target.params["cluster_identifier"]
         adapter = AuroraInventoryAdapter(credentials.rds)
@@ -58,22 +58,17 @@ def _build_azure(target: Target, credentials) -> tuple:
 
     cred = credentials.credential
     sub = credentials.subscription_id
-    target.params["resource_id"] = azure_resource_id(target.service, sub, target.params)
+    target.params["resource_id"] = azure_resource_id(target.implementation, sub, target.params)
     source = AzureMonitorSource(MetricsQueryClient(cred))
-    adapter = AzureInventoryAdapter(cred, target.service, sub)
+    adapter = AzureInventoryAdapter(cred, target.implementation, sub)
     return source, adapter
 
 
-def services_for_cloud(cloud: str) -> list[str]:
-    """Return the sorted service ids registered for a cloud ('azure' | 'aws')."""
-    return sorted(name for name, meta in SERVICES.items() if meta["cloud"] == cloud)
-
-
 # --------------------------------------------------------------------------- #
-# Service registry                                                             #
+# Implementation registry                                                             #
 # --------------------------------------------------------------------------- #
 
-SERVICES: dict[str, dict] = {
+IMPLEMENTATIONS: dict[str, dict] = {
     "postgres-flexible": {
         "cloud": "azure",
         "required_params": ["subscription", "resource_group", "server_name"],
@@ -101,7 +96,7 @@ SERVICES: dict[str, dict] = {
     },
     "single-server": {
         "cloud": "azure",
-        "required_params": ["subscription", "resource_group", "server_name", "sub_engine"],
+        "required_params": ["subscription", "resource_group", "server_name"],
         "build": _build_azure,
     },
     # profile/region are optional: make_session(None, None) falls back to the
@@ -130,21 +125,20 @@ def build_providers(
 ) -> tuple:
     """Return a (MetricSource, InventoryAdapter) pair for the given target.
 
-    Raises ValueError for unknown services or missing required params.
+    Raises ValueError for an unknown db_type or missing required params.
     """
-    if target.service not in SERVICES:
-        known = ", ".join(sorted(SERVICES))
+    if target.db_type not in DB_TYPES:
+        known = ", ".join(sorted(DB_TYPES))
         raise ValueError(
-            f"Target '{target.name}': unknown service '{target.service}'. "
-            f"Known services: {known}"
+            f"Target '{target.name}': unknown db_type '{target.db_type}'. Known: {known}"
         )
 
-    required = SERVICES[target.service]["required_params"]
+    required = IMPLEMENTATIONS[target.implementation]["required_params"]
     missing = [p for p in required if not target.params.get(p)]
     if missing:
         raise ValueError(
-            f"Target '{target.name}': missing required param(s) for service "
-            f"'{target.service}': {', '.join(missing)}"
+            f"Target '{target.name}': missing required param(s) for db_type "
+            f"'{target.db_type}': {', '.join(missing)}"
         )
 
-    return SERVICES[target.service]["build"](target, credentials)
+    return IMPLEMENTATIONS[target.implementation]["build"](target, credentials)

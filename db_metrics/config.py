@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 
 from db_metrics.models import Target
-from db_metrics.providers.registry import SERVICES
+from db_metrics.platforms import DB_TYPES
+from db_metrics.providers.registry import IMPLEMENTATIONS
 
 # Fields that belong directly on Target (not in params)
-_KNOWN_FIELDS = {"name", "cloud", "service", "hours", "interval"}
+_KNOWN_FIELDS = {"name", "cloud", "db_type", "hours", "interval"}
 
 
 def load_targets(path: str) -> list[Target]:
@@ -51,47 +52,55 @@ def _validate_and_build(
     # Determine a human-readable identifier for error messages
     target_id = merged.get("name", str(idx))
 
+    if "service" in merged:
+        raise ValueError(
+            f"Target {target_id!r}: 'service' was replaced by 'db_type' in collector 2.0"
+        )
+
     # Validate presence of required identity fields
-    for field in ("name", "cloud", "service"):
+    for field in ("name", "db_type"):
         if field not in merged:
             raise ValueError(
                 f"Target {target_id!r}: missing required field '{field}'"
             )
 
     name: str = merged["name"]
-    cloud: str = merged["cloud"]
-    service: str = merged["service"]
+    db_type: str = merged["db_type"]
 
-    # Validate service is known
-    if service not in SERVICES:
-        known = ", ".join(sorted(SERVICES))
+    # Validate db_type is known
+    if db_type not in DB_TYPES:
+        known = ", ".join(sorted(DB_TYPES))
         raise ValueError(
-            f"Target {name!r}: unknown service '{service}'; known: {known}"
+            f"Target {name!r}: unknown db_type '{db_type}'; known: {known}"
         )
 
-    svc_def = SERVICES[service]
+    platform = DB_TYPES[db_type]
 
-    # Validate cloud matches service definition
-    expected_cloud = svc_def["cloud"]
-    if cloud != expected_cloud:
+    # cloud is optional; when given it must match the db_type's cloud
+    cloud = merged.get("cloud", platform["cloud"])
+    if cloud != platform["cloud"]:
         raise ValueError(
-            f"Target {name!r}: cloud mismatch — service '{service}' requires "
-            f"cloud '{expected_cloud}', got '{cloud}'"
+            f"Target {name!r}: cloud mismatch — db_type '{db_type}' requires "
+            f"cloud '{platform['cloud']}', got '{cloud}'"
         )
 
-    # Split known fields from params
-    params: dict = {k: v for k, v in merged.items() if k not in _KNOWN_FIELDS}
+    # Split known fields from params; the platform's fixed params come first
+    params: dict = {
+        **platform["fixed_params"],
+        **{k: v for k, v in merged.items() if k not in _KNOWN_FIELDS},
+    }
 
     # Validate required params are present
-    missing = [p for p in svc_def["required_params"] if p not in params]
+    required = IMPLEMENTATIONS[platform["implementation"]]["required_params"]
+    missing = [p for p in required if p not in params]
     if missing:
         raise ValueError(
-            f"Target {name!r} (service '{service}') missing required param(s): "
+            f"Target {name!r} (db_type '{db_type}') missing required param(s): "
             + ", ".join(missing)
         )
 
     # Build Target — only pass hours/interval when explicitly provided
-    kwargs: dict = {"name": name, "cloud": cloud, "service": service, "params": params}
+    kwargs: dict = {"name": name, "cloud": cloud, "db_type": db_type, "params": params}
     if "hours" in merged:
         kwargs["hours"] = merged["hours"]
     if "interval" in merged:

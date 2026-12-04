@@ -5,4 +5,4 @@ configuration via the Azure SDK. Never connects to the database and never
 reads row-level data.
 """
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

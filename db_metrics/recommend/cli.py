@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             report = load_report(path)
             capacity = capacity_for(
-                report.cloud, report.service, report.data.get("inventory") or {}
+                report.cloud, report.implementation, report.data.get("inventory") or {}
             )
             signals = canonical_signals(report)
             rec = recommend(capacity, signals, sizing_opts)

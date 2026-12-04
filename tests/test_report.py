@@ -11,7 +11,7 @@ from db_metrics.providers.base import MetricSeries
 def _sample_report():
     start = datetime(2026, 1, 1, 11, 0, tzinfo=timezone.utc)
     end = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
-    target = Target(name="s", cloud="azure", service="postgres-flexible")
+    target = Target(name="s", cloud="azure", db_type="azure-flexible")
     return report.build_report(
         target=target,
         resource_scope="/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/s",
@@ -41,7 +41,7 @@ def test_build_report_requires_window():
     'cannot unpack NoneType' from an unchecked default."""
     import pytest
 
-    target = Target(name="s", cloud="azure", service="postgres-flexible")
+    target = Target(name="s", cloud="azure", db_type="azure-flexible")
     with pytest.raises(TypeError, match="window"):
         report.build_report(target=target, interval="PT1M")
 
@@ -116,7 +116,7 @@ def test_fmt_with_string_value():
 # ---------------------------------------------------------------------------
 
 def _make_target() -> Target:
-    return Target(name="prod", cloud="azure", service="sql-database")
+    return Target(name="prod", cloud="azure", db_type="azure-sql-database")
 
 
 def _make_new_path_report() -> dict:
@@ -150,10 +150,10 @@ def _make_new_path_report() -> dict:
 
 
 def test_build_report_new_path_fields():
-    """New path emits cloud/service/name/resource_scope and serialises MetricSeries."""
+    """New path emits cloud/db_type/name/resource_scope and serialises MetricSeries."""
     result = _make_new_path_report()
     assert result["cloud"] == "azure"
-    assert result["service"] == "sql-database"
+    assert result["db_type"] == "azure-sql-database"
     assert result["name"] == "prod"
     assert "databases/db" in result["resource_scope"]
     # legacy fields should NOT appear in new path
@@ -177,7 +177,7 @@ def test_build_summary_status_logic():
     ok_report = {
         "name": "target-ok",
         "cloud": "azure",
-        "service": "sql-database",
+        "db_type": "azure-sql-database",
         "metrics": [
             {"name": "cpu_percent", "unit": "Percent", "timeseries": []},
         ],
@@ -185,7 +185,7 @@ def test_build_summary_status_logic():
     partial_report = {
         "name": "target-partial",
         "cloud": "gcp",
-        "service": "cloud-sql",
+        "db_type": "cloud-sql",
         "metrics": [
             {"name": "cpu", "unit": "Percent", "timeseries": []},
             {"name": "mem", "error": "timeout"},
@@ -194,7 +194,7 @@ def test_build_summary_status_logic():
     error_report = {
         "name": "target-error",
         "cloud": "aws",
-        "service": "rds",
+        "db_type": "aws-rds",
         "error": "Auth failed",
         "metrics": [],
     }
@@ -221,8 +221,8 @@ def test_build_summary_status_logic():
 
 def test_render_summary_table_contains_names():
     """render_summary_table lists every target name."""
-    ok_report = {"name": "alpha", "cloud": "azure", "service": "sql-db", "metrics": []}
-    err_report = {"name": "beta", "cloud": "gcp", "service": "cloud-sql", "error": "fail", "metrics": []}
+    ok_report = {"name": "alpha", "cloud": "azure", "db_type": "sql-db", "metrics": []}
+    err_report = {"name": "beta", "cloud": "gcp", "db_type": "cloud-sql", "error": "fail", "metrics": []}
     summary = report.build_summary([ok_report, err_report])
     table = report.render_summary_table(summary)
     assert "alpha" in table
@@ -233,9 +233,20 @@ def test_render_summary_table_contains_names():
 
 def test_render_console_summary_new_path_no_keyerror():
     """render_console_summary on a new-path sql-database report does not raise
-    and includes the cloud·service header (not engine_label)."""
+    and includes the cloud·db_type header (not engine_label)."""
     result = _make_new_path_report()
     text = report.render_console_summary(result)
     assert "azure" in text
     assert "sql-database" in text
     # Must not raise even though sku/storage/high_availability are absent
+
+
+def test_report_header_is_collector_2_0():
+    result = _sample_report()
+    assert list(result)[:8] == [
+        "schema_version", "collected_at", "name", "source_engine", "db_type", "cloud",
+        "resource_scope", "window",
+    ]
+    assert result["schema_version"] == 2
+    assert result["source_engine"] == "postgres" and result["db_type"] == "azure-flexible"
+    assert "service" not in result

@@ -1,6 +1,6 @@
 ────────────────────────────────────────────────────────────
   Server : prod-pg
-  Cloud  : azure / postgres-flexible
+  Cloud  : azure / azure-flexible
   Source : Standard_D4ds_v5  [4 vCPU / 16.0 GB]
   Observed:
     CPU  avg=35.0%  peak=70.0%
@@ -10,7 +10,7 @@
   Cost   : $1,788–$2,300/mo  (placeholder rate)
 ────────────────────────────────────────────────────────────
   Server : prod-rds
-  Cloud  : aws / rds
+  Cloud  : aws / aws-rds
   Source : db.m6i.large  [2 vCPU / 8.0 GB]
   Observed:
     CPU  avg=40.0%  peak=75.0%

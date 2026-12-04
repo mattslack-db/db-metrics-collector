@@ -1,8 +1,10 @@
 {
+  "schema_version": 2,
   "collected_at": "2026-09-12T10:00:00.000000Z",
   "name": "prod-pg",
+  "source_engine": "postgres",
+  "db_type": "azure-flexible",
   "cloud": "azure",
-  "service": "postgres-flexible",
   "resource_scope": "/subscriptions/sub-1/resourceGroups/rg-demo/providers/Microsoft.DBforPostgreSQL/flexibleServers/prod-pg",
   "window": {
     "start": "2026-09-12T09:00:00.000000Z",
@@ -10,7 +12,10 @@
     "interval": "PT5M"
   },
   "inventory": {
-    "databases": ["app", "analytics"],
+    "databases": [
+      "app",
+      "analytics"
+    ],
     "resource_id": "/subscriptions/sub-1/resourceGroups/rg-demo/providers/Microsoft.DBforPostgreSQL/flexibleServers/prod-pg",
     "parameters_non_default": [],
     "parameters": [],

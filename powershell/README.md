@@ -1,8 +1,14 @@
 # PowerShell Azure Exporter
 
+> **Collector 2.0:** the source is selected with `-DbType`, in the Lakebase Toolkit's
+> vocabulary; `-Service`, `-SubEngine` and the config key `service` are gone, and reports
+> carry `schema_version: 2`, `source_engine` and `db_type`. Feed them to
+> `db-metrics-recommend` 2.0, or upload them on a Lakebase Toolkit assessment's Sizing tab.
+
+
 A PowerShell 7+ twin of the Python `db-metrics-azure` tool that collects control-plane metrics and configuration for Azure databases, emitting the identical JSON schema to enable cross-tool parity verification.
 
-**Supported services:** postgres-flexible, mysql-flexible, cosmos-postgres, sql-database, sql-managed-instance, single-server (PostgreSQL and MySQL variants).
+**Supported `-DbType` values:** azure-flexible, azure-mysql-flexible, azure-cosmos-postgres, azure-sql-database, azure-sql-mi, azure-single (PostgreSQL Single Server).
 
 ## Prerequisites
 
@@ -71,7 +77,7 @@ Export metrics for a single database resource:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service postgres-flexible \
+  -DbType azure-flexible \
   -Subscription <subscription-id-or-name> \
   -ResourceGroup <resource-group> \
   -ServerName <server-name> \
@@ -82,7 +88,7 @@ Export metrics for a single database resource:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service mysql-flexible \
+  -DbType azure-mysql-flexible \
   -Subscription <subscription-id-or-name> \
   -ResourceGroup <resource-group> \
   -ServerName <server-name>
@@ -92,7 +98,7 @@ Export metrics for a single database resource:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service cosmos-postgres \
+  -DbType azure-cosmos-postgres \
   -Subscription <subscription-id-or-name> \
   -ResourceGroup <resource-group> \
   -ClusterName <cluster-name>
@@ -102,7 +108,7 @@ Export metrics for a single database resource:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service sql-database \
+  -DbType azure-sql-database \
   -Subscription <subscription-id-or-name> \
   -ResourceGroup <resource-group> \
   -ServerName <sql-server-name> \
@@ -113,7 +119,7 @@ Export metrics for a single database resource:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service sql-managed-instance \
+  -DbType azure-sql-mi \
   -Subscription <subscription-id-or-name> \
   -ResourceGroup <resource-group> \
   -InstanceName <instance-name>
@@ -123,11 +129,10 @@ Export metrics for a single database resource:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service single-server \
+  -DbType azure-single \
   -Subscription <subscription-id-or-name> \
   -ResourceGroup <resource-group> \
   -ServerName <server-name> \
-  -SubEngine postgresql
 ```
 
 ### Optional Single-Target Parameters
@@ -136,7 +141,7 @@ All single-target invocations accept:
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 \
-  -Service postgres-flexible \
+  -DbType azure-flexible \
   -Subscription <sub> \
   -ResourceGroup <rg> \
   -ServerName <name> \
@@ -173,14 +178,14 @@ Export metrics for multiple databases from a JSON configuration file:
   "targets": [
     {
       "name": "prod-postgres",
-      "service": "postgres-flexible",
+      "db_type": "azure-flexible",
       "subscription": "<subscription-id>",
       "resource_group": "prod",
       "server_name": "prod-pg-01"
     },
     {
       "name": "prod-mysql",
-      "service": "mysql-flexible",
+      "db_type": "azure-mysql-flexible",
       "subscription": "<subscription-id>",
       "resource_group": "prod",
       "server_name": "prod-mysql-01",
@@ -188,7 +193,7 @@ Export metrics for multiple databases from a JSON configuration file:
     },
     {
       "name": "prod-sql-db",
-      "service": "sql-database",
+      "db_type": "azure-sql-database",
       "subscription": "<subscription-id>",
       "resource_group": "prod",
       "server_name": "prod-sql-server",
@@ -202,29 +207,28 @@ Export metrics for multiple databases from a JSON configuration file:
 - `defaults` (optional) — Key-value pairs merged into every target (target keys override).
 - `targets` (required) — Non-empty list of target objects. Each target must include:
   - `name` — Human-readable identifier for console output and file naming.
-  - `cloud` — Always `"azure"` for this tool.
-  - `service` — One of the six supported services (postgres-flexible, mysql-flexible, cosmos-postgres, sql-database, sql-managed-instance, single-server).
-  - Service-specific parameters (e.g., `subscription`, `resource_group`, `server_name`, `database`, `sub_engine`, `cluster_name`, `instance_name`; see Parameters table below).
+  - `cloud` — Optional; always `"azure"` for this tool.
+  - `db_type` — One of the six supported values (azure-flexible, azure-mysql-flexible, azure-cosmos-postgres, azure-sql-database, azure-sql-mi, azure-single).
+  - Service-specific parameters (e.g., `subscription`, `resource_group`, `server_name`, `database`, `cluster_name`, `instance_name`; see Parameters table below).
   - `hours` (optional) — Look-back window; defaults to 1.
   - `interval` (optional) — Granularity; defaults to `PT1M`.
 
 **Behavior:**
 - For each target, generates a report file `metrics_<name>_<timestamp>.json`.
 - Generates a multi-target summary file `summary_<timestamp>.json` containing status, error counts, and per-target statistics.
-- Cannot combine `-Config` with any single-target flags (`-Service`, `-Subscription`, etc.); the tool exits with an error if both are present.
+- Cannot combine `-Config` with any single-target flags (`-DbType`, `-Subscription`, etc.); the tool exits with an error if both are present.
 
 ## Parameters
 
 | Parameter | Description | Services |
 |-----------|-------------|----------|
-| `-Service` | Azure service name. Required when `-Config` is not specified. | All |
+| `-DbType` | Source platform (toolkit vocabulary). Required when `-Config` is not specified. | All |
 | `-Subscription` | Azure subscription GUID or display name. | All |
 | `-ResourceGroup` | Azure resource group name. | All |
-| `-ServerName` | Server/instance name (used for postgres-flexible, mysql-flexible, sql-database, single-server). | postgres-flexible, mysql-flexible, sql-database, single-server |
-| `-Database` | Database name (sql-database only). | sql-database |
-| `-SubEngine` | Sub-engine for single-server: `postgresql` or `mysql`. | single-server |
-| `-ClusterName` | Cluster name (cosmos-postgres only). | cosmos-postgres |
-| `-InstanceName` | Managed instance name (sql-managed-instance only). | sql-managed-instance |
+| `-ServerName` | Server name (used for azure-flexible, azure-mysql-flexible, azure-sql-database, azure-single). | azure-flexible, azure-mysql-flexible, azure-sql-database, azure-single |
+| `-Database` | Database name (azure-sql-database only). | azure-sql-database |
+| `-ClusterName` | Cluster name (azure-cosmos-postgres only). | azure-cosmos-postgres |
+| `-InstanceName` | Managed instance name (azure-sql-mi only). | azure-sql-mi |
 | `-Tenant` | Entra tenant ID override (optional; required for cross-tenant subscriptions). | All |
 | `-Hours` | Look-back window in hours (default: 1). | All |
 | `-Interval` | Metric granularity as ISO-8601 duration (default: `PT1M`). | All |
@@ -234,14 +238,14 @@ Export metrics for multiple databases from a JSON configuration file:
 
 ### Service-Specific Required Parameters
 
-| Service | Required Parameters |
+| db_type | Required Parameters |
 |---------|-------------------|
-| postgres-flexible | subscription, resource_group, server_name |
-| mysql-flexible | subscription, resource_group, server_name |
-| cosmos-postgres | subscription, resource_group, cluster_name |
-| sql-database | subscription, resource_group, server_name, database |
-| sql-managed-instance | subscription, resource_group, instance_name |
-| single-server | subscription, resource_group, server_name, sub_engine |
+| azure-flexible | subscription, resource_group, server_name |
+| azure-mysql-flexible | subscription, resource_group, server_name |
+| azure-cosmos-postgres | subscription, resource_group, cluster_name |
+| azure-sql-database | subscription, resource_group, server_name, database |
+| azure-sql-mi | subscription, resource_group, instance_name |
+| azure-single | subscription, resource_group, server_name |
 
 ## Running Tests
 
@@ -270,7 +274,7 @@ Each target produces a JSON report (`metrics_<name>_<yyyyMMdd_HHmmss>.json`) wit
   "collected_at": "2026-01-15T10:30:45.123456Z",
   "name": "prod-postgres",
   "cloud": "azure",
-  "service": "postgres-flexible",
+  "db_type": "azure-flexible",
   "resource_scope": "/subscriptions/.../resourceGroups/.../providers/...",
   "window": {
     "start": "2026-01-15T09:30:45Z",
@@ -314,8 +318,8 @@ When running with `-Config` and multiple targets, a summary file (`summary_<yyyy
 ```json
 {
   "targets": [
-    { "name": "prod-postgres", "cloud": "azure", "service": "postgres-flexible", "metric_count": 12, "error_count": 0, "status": "ok" },
-    { "name": "prod-mysql", "cloud": "azure", "service": "mysql-flexible", "metric_count": 11, "error_count": 1, "status": "partial" }
+    { "name": "prod-postgres", "cloud": "azure", "db_type": "azure-flexible", "metric_count": 12, "error_count": 0, "status": "ok" },
+    { "name": "prod-mysql", "cloud": "azure", "db_type": "azure-mysql-flexible", "metric_count": 11, "error_count": 1, "status": "partial" }
   ],
   "target_count": 2,
   "error_target_count": 1
@@ -342,7 +346,7 @@ dtu_consumption   25.00        20.00    30.00    24.50
 For multi-target runs, a summary table is also printed:
 
 ```
-Targets          Service     Metrics  Errors  Status   
+Targets          DbType      Metrics  Errors  Status   
 prod-postgres    postgres...      12       0  ok       
 prod-mysql       mysql-fl...      11       1  partial  
 ```

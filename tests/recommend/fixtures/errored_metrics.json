@@ -1,8 +1,10 @@
 {
+  "schema_version": 2,
+  "source_engine": "postgres",
+  "db_type": "azure-flexible",
   "collected_at": "2026-09-12T10:00:00.000000Z",
   "name": "prod-pg-errored",
   "cloud": "azure",
-  "service": "postgres-flexible",
   "resource_scope": "/subscriptions/sub-1/resourceGroups/rg-demo/providers/Microsoft.DBforPostgreSQL/flexibleServers/prod-pg-errored",
   "window": {
     "start": "2026-09-12T09:00:00.000000Z",
@@ -12,7 +14,10 @@
   "inventory": {
     "server": {
       "name": "prod-pg-errored",
-      "sku": {"name": "Standard_D4ds_v5", "tier": "GeneralPurpose"}
+      "sku": {
+        "name": "Standard_D4ds_v5",
+        "tier": "GeneralPurpose"
+      }
     }
   },
   "metric_definitions": [],

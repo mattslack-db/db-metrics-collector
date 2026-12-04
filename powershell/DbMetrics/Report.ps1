@@ -9,8 +9,8 @@ function Build-Report {
     .DESCRIPTION
         Port of report.py build_report (new path: target is not None).
         Keys emitted in canonical order:
-          collected_at, name, cloud, service, resource_scope,
-          window, inventory, metric_definitions, metrics.
+          schema_version, collected_at, name, source_engine, db_type, cloud,
+          resource_scope, window, inventory, metric_definitions, metrics.
     #>
     param(
         [Parameter(Mandatory)][hashtable]$Target,
@@ -29,10 +29,12 @@ function Build-Report {
     }
 
     [ordered]@{
+        schema_version     = 2
         collected_at       = (Get-Date).ToUniversalTime().ToString('o')
         name               = $Target.name
+        source_engine      = (Get-DbTypeMetadata -DbType $Target.db_type).SourceEngine
+        db_type            = $Target.db_type
         cloud              = $Target.cloud
-        service            = $Target.service
         resource_scope     = $ResourceScope
         window             = $windowDict
         inventory          = $Inventory
@@ -74,7 +76,7 @@ function Build-Summary {
         $targets += [ordered]@{
             name         = $rep['name']
             cloud        = if ($rep['cloud'])   { $rep['cloud']   } else { '?' }
-            service      = if ($rep['service']) { $rep['service'] } else { '?' }
+            db_type      = if ($rep['db_type']) { $rep['db_type'] } else { '?' }
             metric_count = $metricCount
             error_count  = $errorCount
             status       = $status
@@ -128,12 +130,12 @@ function Format-ConsoleSummary {
     $inventory = if ($Report['inventory']) { $Report['inventory'] } else { @{} }
     $server    = if ($inventory['server']) { $inventory['server'] } else { @{} }
 
-    # Derive label: prefer engine_label (legacy path) else cloud·service
+    # Derive label: prefer engine_label (legacy path) else cloud·db_type
     $label = if ($Report['engine_label']) {
         [string]$Report['engine_label']
     } else {
         $c = if ($Report['cloud'])   { [string]$Report['cloud']   } else { '?' }
-        $s = if ($Report['service']) { [string]$Report['service'] } else { '?' }
+        $s = if ($Report['db_type']) { [string]$Report['db_type'] } else { '?' }
         "$c · $s"
     }
 
@@ -208,7 +210,7 @@ function Format-SummaryTable {
         Return a human-readable table of per-target summary rows.
     .DESCRIPTION
         Port of report.py render_summary_table.
-        Columns: name<30  cloud<8  service<16  metrics>8  errors>7  status<8.
+        Columns: name<30  cloud<8  db_type<22  metrics>8  errors>7  status<8.
         Footer: "Targets: N  |  Not OK: M".
     #>
     param(
@@ -217,13 +219,13 @@ function Format-SummaryTable {
 
     $colName    = 30
     $colCloud   = 8
-    $colService = 16
+    $colDbType  = 22
     $colMetrics = 8
     $colErrors  = 7
     $colStatus  = 8
 
-    $fmt    = "  {0,-$colName}{1,-$colCloud}{2,-$colService}{3,$colMetrics}{4,$colErrors}  {5,-$colStatus}"
-    $header = $fmt -f 'NAME', 'CLOUD', 'SERVICE', 'METRICS', 'ERRORS', 'STATUS'
+    $fmt    = "  {0,-$colName}{1,-$colCloud}{2,-$colDbType}{3,$colMetrics}{4,$colErrors}  {5,-$colStatus}"
+    $header = $fmt -f 'NAME', 'CLOUD', 'DB_TYPE', 'METRICS', 'ERRORS', 'STATUS'
     $sep    = '-' * $header.Length
 
     $lines = [System.Collections.Generic.List[string]]::new()
@@ -236,7 +238,7 @@ function Format-SummaryTable {
     foreach ($t in $targets) {
         $tname   = if ($t['name'])   { [string]$t['name']   } else { '(unnamed)' }
         $tcloud  = if ($t['cloud'])  { [string]$t['cloud']  } else { '?' }
-        $tsvc    = if ($t['service']) { [string]$t['service'] } else { '?' }
+        $tsvc    = if ($t['db_type']) { [string]$t['db_type'] } else { '?' }
         $tmc     = if ($null -ne $t['metric_count']) { [int]$t['metric_count'] } else { 0 }
         $tec     = if ($null -ne $t['error_count'])  { [int]$t['error_count']  } else { 0 }
         $tst     = if ($t['status']) { [string]$t['status'] } else { '?' }

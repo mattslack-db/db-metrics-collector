@@ -273,7 +273,7 @@ def _server_section(row: Row) -> str:
 
     name = html.escape(rep.display_name)
     cloud = html.escape(rep.cloud)
-    service = html.escape(rep.service)
+    service = html.escape(rep.db_type)
     source_label = html.escape(cap.source_label)
 
     # Charts
