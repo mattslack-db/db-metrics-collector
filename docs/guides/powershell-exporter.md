@@ -1,5 +1,11 @@
 # PowerShell Azure Exporter — User Guide
 
+> **Collector 2.0:** the source is selected with `-DbType`, in the Lakebase Toolkit's
+> vocabulary; `-Service`, `-SubEngine` and the config key `service` are gone, and reports
+> carry `schema_version: 2`, `source_engine` and `db_type`. Feed them to
+> `db-metrics-recommend` 2.0, or upload them on a Lakebase Toolkit assessment's Sizing tab.
+
+
 `Export-DbMetricsAzure.ps1` is a **PowerShell 7+** twin of
 [`db-metrics-azure`](./db-metrics-azure.md). It collects the same Azure
 control-plane metrics and configuration and emits the **identical JSON schema**,
@@ -37,24 +43,23 @@ PowerShell is the available runtime. It **never connects to the database**.
   ```
 - Pester 5.4+ (bundled with PowerShell 7) only if you want to run the tests.
 
-## Supported services
+## Supported platforms (`-DbType`)
 
-All six Azure services, each with a dedicated flag (no config-only gaps):
+All six Azure platforms, each with a dedicated flag (no config-only gaps):
 
-| `-Service` | Identifier flag(s) |
+| `-DbType` | Identifier flag(s) |
 |------------|--------------------|
-| `postgres-flexible` | `-ServerName` |
-| `mysql-flexible` | `-ServerName` |
-| `sql-database` | `-ServerName -Database` |
-| `sql-managed-instance` | `-InstanceName` |
-| `cosmos-postgres` | `-ClusterName` |
-| `single-server` | `-ServerName -SubEngine <postgresql\|mysql>` |
+| `azure-flexible` | `-ServerName` |
+| `azure-mysql-flexible` | `-ServerName` |
+| `azure-sql-database` | `-ServerName -Database` |
+| `azure-sql-mi` | `-InstanceName` |
+| `azure-cosmos-postgres` | `-ClusterName` |
 
 ## Quick start (single target)
 
 ```powershell
 ./Export-DbMetricsAzure.ps1 `
-  -Service postgres-flexible `
+  -DbType azure-flexible `
   -Subscription my-subscription `
   -ResourceGroup my-resource-group `
   -ServerName my-postgres-server `
@@ -64,7 +69,7 @@ All six Azure services, each with a dedicated flag (no config-only gaps):
 Run it from anywhere with an explicit path:
 
 ```bash
-pwsh /path/to/powershell/Export-DbMetricsAzure.ps1 -Service postgres-flexible ...
+pwsh /path/to/powershell/Export-DbMetricsAzure.ps1 -DbType azure-flexible ...
 ```
 
 For a cross-tenant subscription, add `-Tenant <TENANT_ID>`.
@@ -81,8 +86,8 @@ Same config schema as the Python tools — you can reuse the exact same file:
 {
   "defaults": { "cloud": "azure", "subscription": "<sub-id>", "hours": 168, "interval": "PT1H" },
   "targets": [
-    { "name": "prod-pg", "service": "postgres-flexible",   "resource_group": "prod", "server_name": "prod-pg-01" },
-    { "name": "prod-mi", "service": "sql-managed-instance", "resource_group": "prod", "instance_name": "prod-mi-01" }
+    { "name": "prod-pg", "db_type": "azure-flexible",   "resource_group": "prod", "server_name": "prod-pg-01" },
+    { "name": "prod-mi", "db_type": "azure-sql-mi", "resource_group": "prod", "instance_name": "prod-mi-01" }
   ]
 }
 ```
@@ -93,14 +98,13 @@ Same config schema as the Python tools — you can reuse the exact same file:
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-Service` | — | One of the six Azure services (required unless `-Config`) |
+| `-DbType` | — | One of the six Azure `db_type` values (required unless `-Config`) |
 | `-Subscription` | — | Subscription GUID or display name |
 | `-ResourceGroup` | — | Resource group name |
-| `-ServerName` | — | Server name (flexible servers, SQL DB, single-server) |
-| `-Database` | — | Database name (`sql-database`) |
-| `-InstanceName` | — | Managed-instance name (`sql-managed-instance`) |
-| `-ClusterName` | — | Cluster name (`cosmos-postgres`) |
-| `-SubEngine` | — | `postgresql` or `mysql` (`single-server`) |
+| `-ServerName` | — | Server name (`azure-flexible`, `azure-mysql-flexible`, `azure-sql-database`, `azure-single`) |
+| `-Database` | — | Database name (`azure-sql-database`) |
+| `-InstanceName` | — | Managed-instance name (`azure-sql-mi`) |
+| `-ClusterName` | — | Cluster name (`azure-cosmos-postgres`) |
 | `-Tenant` | auto | Entra tenant ID override |
 | `-Hours` | `1` | Look-back window in hours |
 | `-Interval` | `PT1M` | Granularity (ISO-8601 duration) |
@@ -115,7 +119,7 @@ Same config schema as the Python tools — you can reuse the exact same file:
 - Files land in the current working directory; a console summary prints unless
   `-NoConsole`.
 - Schema is byte-for-byte compatible with the Python collectors — verified
-  end-to-end (identical recommender output on the same servers).
+  end-to-end (identical sizing on the same servers).
 
 | Code | Meaning |
 |------|---------|
@@ -128,7 +132,7 @@ Same config schema as the Python tools — you can reuse the exact same file:
 | Symptom | Fix |
 |---------|-----|
 | `az token failed` | `az login`; for a cross-tenant sub add `-Tenant <id>` |
-| Metrics come back with an HTTP 4xx error field | Confirm the resource identifier flags match the `-Service`, and you have Reader/Monitoring Reader |
+| Metrics come back with an HTTP 4xx error field | Confirm the resource identifier flags match the `-DbType`, and you have Reader/Monitoring Reader |
 | `pwsh: command not found` | Install PowerShell 7+ (see Prerequisites) |
 
 ## Next step
@@ -140,4 +144,5 @@ db-metrics-recommend . --report report.html
 ```
 
 See the [`db-metrics-recommend` guide](./db-metrics-recommend.md) and the
-[end-to-end workflow](../../README.md#workflow).
+[end-to-end workflow](../../README.md#workflow). The same `metrics_*.json` files can also be
+uploaded on an assessment's **Sizing** tab in the Lakebase Toolkit.

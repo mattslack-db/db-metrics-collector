@@ -1,4 +1,4 @@
-"""Cloud-agnostic core: targets_from_args (with an injected cloud/engine_map),
+"""Cloud-agnostic core: targets_from_args (with an injected cloud),
 foreign-cloud rejection, and a fully offline run() driven by an injected
 resolve_credentials callback + a monkeypatched build_providers."""
 
@@ -27,35 +27,33 @@ class _FakeSource:
 
 
 class _FakeAdapter:
-    def __init__(self, raises=False):
+    def __init__(self, raises=False, engine="postgres"):
         self._raises = raises
+        self._engine = engine
 
     def collect(self, target):
         if self._raises:
             raise RuntimeError("403 Forbidden")
-        return {"server": {"name": "srv"}, "parameters": [], "resource_id": "/rid"}
+        return {"server": {"name": "srv", "engine": self._engine}, "parameters": [],
+                "resource_id": "/rid"}
 
 
 def _azure_parser():
     p = argparse.ArgumentParser()
     cli_core.add_common_arguments(p)
-    p.add_argument("--service", default=None)
+    p.add_argument("--db-type", default=None)
     for f in ("--subscription", "--resource-group", "--server-name", "--database"):
         p.add_argument(f, default=None)
-    p.add_argument("--engine", choices=["postgres", "mysql"], default="postgres")
     return p
 
 
 def _aws_parser():
     p = argparse.ArgumentParser()
     cli_core.add_common_arguments(p)
-    p.add_argument("--service", default=None)
+    p.add_argument("--db-type", default=None)
     for f in ("--profile", "--region", "--identifier", "--cluster-identifier"):
         p.add_argument(f, default=None)
     return p
-
-
-_ENGINE_MAP = {"postgres": "postgres-flexible", "mysql": "mysql-flexible"}
 
 
 def _install(monkeypatch, adapter=None):
@@ -65,54 +63,62 @@ def _install(monkeypatch, adapter=None):
 
 # targets_from_args -------------------------------------------------------- #
 
-def test_azure_legacy_engine_maps_to_service():
+def test_azure_db_type_builds_the_target():
     args = _azure_parser().parse_args(
-        ["--engine", "mysql", "--subscription", "s", "--resource-group", "rg",
+        ["--db-type", "azure-mysql-flexible", "--subscription", "s", "--resource-group", "rg",
          "--server-name", "srv"])
-    t = cli_core.targets_from_args(args, cloud="azure", engine_map=_ENGINE_MAP)[0]
-    assert t.cloud == "azure" and t.service == "mysql-flexible"
+    t = cli_core.targets_from_args(args, cloud="azure")[0]
+    assert t.cloud == "azure" and t.db_type == "azure-mysql-flexible"
+    assert t.implementation == "mysql-flexible"
     assert t.params == {"subscription": "s", "resource_group": "rg", "server_name": "srv"}
 
 
-def test_azure_default_engine_is_postgres():
+def test_azure_single_gets_its_fixed_sub_engine():
+    args = _azure_parser().parse_args(
+        ["--db-type", "azure-single", "--subscription", "s", "--resource-group", "rg",
+         "--server-name", "srv"])
+    assert cli_core.targets_from_args(args, cloud="azure")[0].params["sub_engine"] == "postgresql"
+
+
+def test_db_type_is_required():
     args = _azure_parser().parse_args(
         ["--subscription", "s", "--resource-group", "rg", "--server-name", "srv"])
-    assert cli_core.targets_from_args(args, cloud="azure", engine_map=_ENGINE_MAP)[0].service \
-        == "postgres-flexible"
+    with pytest.raises(ValueError, match="--db-type is required"):
+        cli_core.targets_from_args(args, cloud="azure")
 
 
 def test_aws_single_target_rds():
     args = _aws_parser().parse_args(
-        ["--service", "rds", "--profile", "p", "--region", "r", "--identifier", "db1"])
-    t = cli_core.targets_from_args(args, cloud="aws", engine_map=None)[0]
-    assert t.cloud == "aws" and t.service == "rds"
+        ["--db-type", "aws-rds", "--profile", "p", "--region", "r", "--identifier", "db1"])
+    t = cli_core.targets_from_args(args, cloud="aws")[0]
+    assert t.cloud == "aws" and t.db_type == "aws-rds" and t.implementation == "rds"
     assert t.params == {"profile": "p", "region": "r", "identifier": "db1"}
 
 
-def test_aws_without_service_is_usage_error():
+def test_aws_without_db_type_is_usage_error():
     args = _aws_parser().parse_args(["--profile", "p", "--region", "r"])
     with pytest.raises(ValueError):
-        cli_core.targets_from_args(args, cloud="aws", engine_map=None)
+        cli_core.targets_from_args(args, cloud="aws")
 
 
 def test_config_plus_single_flag_rejected(tmp_path):
     cfg = tmp_path / "c.json"; cfg.write_text("{}")
     args = _azure_parser().parse_args(["--config", str(cfg), "--subscription", "s"])
     with pytest.raises(ValueError):
-        cli_core.targets_from_args(args, cloud="azure", engine_map=_ENGINE_MAP)
+        cli_core.targets_from_args(args, cloud="azure")
 
 
 # reject_foreign_targets --------------------------------------------------- #
 
 def test_reject_foreign_targets_names_offender():
-    targets = [Target(name="a", cloud="azure", service="postgres-flexible"),
-               Target(name="b", cloud="aws", service="rds")]
+    targets = [Target(name="a", cloud="azure", db_type="azure-flexible"),
+               Target(name="b", cloud="aws", db_type="aws-rds")]
     msg = cli_core.reject_foreign_targets(targets, "azure")
     assert msg is not None and "b" in msg
 
 
 def test_reject_foreign_targets_all_match_returns_none():
-    targets = [Target(name="a", cloud="aws", service="rds")]
+    targets = [Target(name="a", cloud="aws", db_type="aws-rds")]
     assert cli_core.reject_foreign_targets(targets, "aws") is None
 
 
@@ -122,20 +128,20 @@ def test_run_happy_path_writes_json(monkeypatch, tmp_path):
     _install(monkeypatch)
     out = tmp_path / "r.json"
     args = _aws_parser().parse_args(
-        ["--service", "rds", "--profile", "p", "--region", "r",
+        ["--db-type", "aws-rds", "--profile", "p", "--region", "r",
          "--identifier", "db1", "--out", str(out), "--no-console"])
-    rc = cli_core.run(args, cloud="aws", engine_map=None,
+    rc = cli_core.run(args, cloud="aws",
                       resolve_credentials=lambda t, c: object())
     assert rc == cli_core.EXIT_OK
-    assert json.loads(out.read_text())["service"] == "rds"
+    assert json.loads(out.read_text())["db_type"] == "aws-rds"
 
 
 def test_run_bad_interval_is_usage(monkeypatch):
     _install(monkeypatch)
     args = _aws_parser().parse_args(
-        ["--service", "rds", "--profile", "p", "--region", "r",
+        ["--db-type", "aws-rds", "--profile", "p", "--region", "r",
          "--identifier", "db1", "--interval", "banana"])
-    assert cli_core.run(args, cloud="aws", engine_map=None,
+    assert cli_core.run(args, cloud="aws",
                         resolve_credentials=lambda t, c: object()) == cli_core.EXIT_USAGE
 
 
@@ -143,10 +149,10 @@ def test_run_foreign_config_target_is_usage(monkeypatch, tmp_path):
     _install(monkeypatch)
     cfg = tmp_path / "c.json"
     cfg.write_text(json.dumps({"targets": [
-        {"name": "x", "cloud": "aws", "service": "rds",
+        {"name": "x", "cloud": "aws", "db_type": "aws-rds",
          "profile": "p", "region": "r", "identifier": "db1"}]}))
     args = _azure_parser().parse_args(["--config", str(cfg)])
-    rc = cli_core.run(args, cloud="azure", engine_map=_ENGINE_MAP,
+    rc = cli_core.run(args, cloud="azure",
                       resolve_credentials=lambda t, c: object())
     assert rc == cli_core.EXIT_USAGE
 
@@ -154,9 +160,9 @@ def test_run_foreign_config_target_is_usage(monkeypatch, tmp_path):
 def test_run_inventory_failure_is_error(monkeypatch):
     _install(monkeypatch, adapter=_FakeAdapter(raises=True))
     args = _aws_parser().parse_args(
-        ["--service", "rds", "--profile", "p", "--region", "r",
+        ["--db-type", "aws-rds", "--profile", "p", "--region", "r",
          "--identifier", "db1", "--no-console"])
-    assert cli_core.run(args, cloud="aws", engine_map=None,
+    assert cli_core.run(args, cloud="aws",
                         resolve_credentials=lambda t, c: object()) == cli_core.EXIT_ERROR
 
 
@@ -172,16 +178,16 @@ def test_default_out_path_format():
     assert len(stem) == 15  # YYYYmmdd_HHMMSS
 
 
-# _explicit_single_flags — service branch (line 62) -------------------------- #
+# _explicit_single_flags — db_type branch -------------------------- #
 
-def test_config_plus_service_flag_rejected(tmp_path):
-    """--config combined with --service must raise ValueError (service branch of _explicit_single_flags)."""
+def test_config_plus_db_type_flag_rejected(tmp_path):
+    """--config combined with --db-type must raise ValueError."""
     cfg = tmp_path / "c.json"
     cfg.write_text('{"targets": []}')
     args = _azure_parser().parse_args(
-        ["--config", str(cfg), "--service", "postgres-flexible"])
+        ["--config", str(cfg), "--db-type", "azure-flexible"])
     with pytest.raises(ValueError, match="mutually exclusive"):
-        cli_core.targets_from_args(args, cloud="azure", engine_map=_ENGINE_MAP)
+        cli_core.targets_from_args(args, cloud="azure")
 
 
 # _validate_windows — negative hours (line 119) ------------------------------ #
@@ -191,12 +197,12 @@ def test_run_negative_hours_is_usage(monkeypatch, tmp_path):
     _install(monkeypatch)
     cfg = tmp_path / "c.json"
     cfg.write_text(json.dumps({"targets": [{
-        "name": "db1", "cloud": "aws", "service": "rds",
+        "name": "db1", "cloud": "aws", "db_type": "aws-rds",
         "profile": "p", "region": "us-east-1", "identifier": "db1",
         "hours": -1,
     }]}))
     args = _aws_parser().parse_args(["--config", str(cfg)])
-    rc = cli_core.run(args, cloud="aws", engine_map=None,
+    rc = cli_core.run(args, cloud="aws",
                       resolve_credentials=lambda t, c: object())
     assert rc == cli_core.EXIT_USAGE
 
@@ -205,11 +211,11 @@ def test_run_negative_hours_is_usage(monkeypatch, tmp_path):
 
 def test_reject_foreign_targets_message_names_correct_tool():
     """Error message must name the right sibling executable for each allowed cloud."""
-    targets = [Target(name="srv", cloud="aws", service="rds")]
+    targets = [Target(name="srv", cloud="aws", db_type="aws-rds")]
     msg_azure = cli_core.reject_foreign_targets(targets, allowed_cloud="azure")
     assert msg_azure is not None and "db-metrics-aws" in msg_azure
 
-    targets2 = [Target(name="srv", cloud="azure", service="postgres-flexible")]
+    targets2 = [Target(name="srv", cloud="azure", db_type="azure-flexible")]
     msg_aws = cli_core.reject_foreign_targets(targets2, allowed_cloud="aws")
     assert msg_aws is not None and "db-metrics-azure" in msg_aws
 
@@ -220,8 +226,8 @@ def test_run_single_target_missing_subscription_is_usage(monkeypatch, capsys):
     """Single-target azure run missing --subscription must return EXIT_USAGE (not EXIT_ERROR)."""
     _install(monkeypatch)
     args = _azure_parser().parse_args(
-        ["--service", "postgres-flexible", "--resource-group", "rg", "--server-name", "srv"])
-    rc = cli_core.run(args, cloud="azure", engine_map=_ENGINE_MAP,
+        ["--db-type", "azure-flexible", "--resource-group", "rg", "--server-name", "srv"])
+    rc = cli_core.run(args, cloud="azure",
                       resolve_credentials=lambda t, c: object())
     assert rc == cli_core.EXIT_USAGE
     captured = capsys.readouterr()
@@ -236,16 +242,16 @@ def test_run_multi_target_writes_summary(monkeypatch, tmp_path, capsys):
     _install(monkeypatch)
     cfg = tmp_path / "c.json"
     cfg.write_text(json.dumps({"targets": [
-        {"name": "db1", "cloud": "aws", "service": "rds",
+        {"name": "db1", "cloud": "aws", "db_type": "aws-rds",
          "profile": "p", "region": "us-east-1", "identifier": "db1"},
-        {"name": "db2", "cloud": "aws", "service": "rds",
+        {"name": "db2", "cloud": "aws", "db_type": "aws-rds",
          "profile": "p", "region": "us-east-1", "identifier": "db2"},
     ]}))
     monkeypatch.chdir(tmp_path)
     # No --no-console so render_console_summary (line 168) and
     # render_summary_table (line 181) are both exercised.
     args = _aws_parser().parse_args(["--config", str(cfg)])
-    rc = cli_core.run(args, cloud="aws", engine_map=None,
+    rc = cli_core.run(args, cloud="aws",
                       resolve_credentials=lambda t, c: object())
 
     assert rc == cli_core.EXIT_OK
@@ -263,3 +269,30 @@ def test_run_multi_target_writes_summary(monkeypatch, tmp_path, capsys):
     # Console output was printed (per-target summary + multi-target table)
     captured = capsys.readouterr()
     assert "Targets: 2" in captured.out  # from render_summary_table
+
+
+# collector 2.0 ------------------------------------------------------------ #
+
+def test_service_flag_is_gone():
+    from db_metrics import cli_azure
+
+    with pytest.raises(SystemExit):
+        cli_azure.build_parser().parse_args(["--service", "postgres-flexible"])
+
+
+def test_db_type_builds_the_aws_target():
+    from db_metrics import cli_aws
+
+    args = cli_aws.build_parser().parse_args(["--db-type", "aws-rds-mysql", "--identifier", "db1"])
+    [t] = cli_core.targets_from_args(args, cloud="aws")
+    assert (t.db_type, t.implementation, t.params["identifier"]) == ("aws-rds-mysql", "rds", "db1")
+
+
+def test_rds_engine_mismatch_fails_the_target(monkeypatch, capsys):
+    _install(monkeypatch, adapter=_FakeAdapter(engine="postgres"))
+    args = _aws_parser().parse_args(
+        ["--db-type", "aws-rds-mysql", "--identifier", "db1", "--no-console"])
+    rc = cli_core.run(args, cloud="aws", resolve_credentials=lambda t, c: object())
+    assert rc == cli_core.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "aws-rds-mysql" in err and "postgres" in err

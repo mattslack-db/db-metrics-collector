@@ -1,5 +1,5 @@
 # Known target fields that belong directly on the target object
-$script:KnownFields = @('name', 'cloud', 'service', 'hours', 'interval')
+$script:KnownFields = @('name', 'cloud', 'db_type', 'hours', 'interval')
 
 function Import-TargetConfig {
     <#
@@ -10,7 +10,7 @@ function Import-TargetConfig {
     Path to a JSON file with structure: { defaults: {...}, targets: [...] }
 
     .OUTPUTS
-    [array] Array of target hashtables, each with keys: name, cloud, service, hours, interval, params.
+    [array] Array of target hashtables, each with keys: name, cloud, db_type, hours, interval, params.
 
     .THROWS
     ValueError-like exceptions for structural or validation problems.
@@ -57,50 +57,55 @@ function Build-DbTarget {
     # Determine target identifier for error messages
     $targetId = if ('name' -in $merged.Keys) { $merged['name'] } else { $Index }
 
+    if ('service' -in $merged.Keys) {
+        throw "Target '$targetId': 'service' was replaced by 'db_type' in collector 2.0"
+    }
+
     # Validate required identity fields
-    foreach ($field in @('name', 'cloud', 'service')) {
+    foreach ($field in @('name', 'db_type')) {
         if ($field -notin $merged.Keys) {
             throw "Target '$targetId': missing required field '$field'"
         }
     }
 
     $name = $merged['name']
-    $cloud = $merged['cloud']
-    $service = $merged['service']
+    $dbType = $merged['db_type']
 
-    # Validate service is known
-    $knownServices = Get-DbServiceNames
-    if ($service -notin $knownServices) {
-        $known = $knownServices -join ', '
-        throw "Target '$name': unknown service '$service'; known: $known"
+    # Validate db_type is known
+    $knownTypes = Get-DbTypeNames
+    if ($dbType -notin $knownTypes) {
+        $known = $knownTypes -join ', '
+        throw "Target '$name': unknown db_type '$dbType'; known: $known"
     }
 
-    # Validate cloud matches service definition (all azure services require cloud=azure)
+    # cloud is optional; this exporter is Azure only
+    $cloud = if ('cloud' -in $merged.Keys) { $merged['cloud'] } else { 'azure' }
     if ($cloud -ne 'azure') {
-        throw "Target '$name': cloud mismatch — service '$service' requires cloud 'azure', got '$cloud'"
+        throw "Target '$name': cloud mismatch — db_type '$dbType' requires cloud 'azure', got '$cloud'"
     }
 
-    # Split known fields from params
+    # Split known fields from params; the platform's fixed params come first
+    $metadata = Get-DbTypeMetadata -DbType $dbType
     $params = @{}
+    $metadata['FixedParams'].Keys | ForEach-Object { $params[$_] = $metadata['FixedParams'][$_] }
     $merged.Keys | Where-Object { $_ -notin $script:KnownFields } | ForEach-Object {
         $params[$_] = $merged[$_]
     }
 
     # Validate required params are present
-    $serviceMetadata = Get-DbServiceMetadata -ServiceName $service
-    $required = $serviceMetadata['RequiredParams']
+    $required = $metadata['RequiredParams']
     $missing = @($required | Where-Object { -not $params.ContainsKey($_) })
 
     if ($missing.Count -gt 0) {
         $missingStr = $missing -join ', '
-        throw "Target '$name' (service '$service') missing required param(s): $missingStr"
+        throw "Target '$name' (db_type '$dbType') missing required param(s): $missingStr"
     }
 
     # Build target object with known fields
     $target = [ordered]@{
         name = $name
         cloud = $cloud
-        service = $service
+        db_type = $dbType
         params = $params
     }
 
@@ -114,26 +119,4 @@ function Build-DbTarget {
     }
 
     $target
-}
-
-function Get-DbServiceMetadata {
-    <#
-    .SYNOPSIS
-    Internal helper: retrieves service metadata from registry.
-    #>
-    param([Parameter(Mandatory)][string]$ServiceName)
-
-    # DbServices is defined in Registry.ps1 and auto-loaded
-    # We need to access it via Get-Variable to ensure it's available
-    $dbServices = Get-Variable -Name DbServices -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-
-    if ($null -eq $dbServices) {
-        throw "DbServices registry not found. Ensure Registry.ps1 is loaded."
-    }
-
-    if ($ServiceName -notin $dbServices.Keys) {
-        throw "Service '$ServiceName' not found in registry"
-    }
-
-    $dbServices[$ServiceName]
 }

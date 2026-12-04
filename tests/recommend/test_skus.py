@@ -26,6 +26,16 @@ def test_aws_aurora_writer_member_class():
     cap = capacity_for("aws", "aurora", inv)
     assert cap.ram_gb == 32 and cap.vcpu == 4
 
+def test_aws_aurora_serverless_v2_writer_uses_max_acu():
+    # Real Serverless v2 members are instances of class db.serverless, not in the table.
+    inv = {"server": {
+        "members": [{"identifier": "w", "is_writer": True, "class": "db.serverless"}],
+        "serverless_v2": {"min_acu": 2, "max_acu": 16},
+    }}
+    cap = capacity_for("aws", "aurora", inv)
+    assert cap.known and cap.ram_gb == 32
+
+
 def test_aws_aurora_serverless_v2_from_max_acu():
     inv = {"server": {"members": [], "serverless_v2": {"min_acu": 2, "max_acu": 16}}}
     cap = capacity_for("aws", "aurora", inv)

@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass
 
 from . import cli_core
-from .providers.registry import services_for_cloud
+from .platforms import db_types_for_cloud
 
 try:
     from .providers.aws.auth import clients, make_session
@@ -32,14 +32,15 @@ def build_parser() -> argparse.ArgumentParser:
         description="Collect AWS RDS/Aurora performance metrics and configuration "
                     "for one target (via flags) or many (via --config).")
     cli_core.add_common_arguments(parser)
-    parser.add_argument("--service", default=None, choices=services_for_cloud("aws"),
-                        help="AWS service: rds or aurora.")
+    parser.add_argument("--db-type", default=None, choices=db_types_for_cloud("aws"),
+                        help="Source platform, in the Lakebase Toolkit's vocabulary, "
+                             "e.g. aws-rds, aws-aurora-mysql.")
     parser.add_argument("--profile", default=None, help="AWS profile name.")
     parser.add_argument("--region", default=None, help="AWS region.")
     parser.add_argument("--identifier", default=None,
-                        help="RDS DB instance identifier (service rds).")
+                        help="RDS DB instance identifier (aws-rds* db_types).")
     parser.add_argument("--cluster-identifier", default=None,
-                        help="Aurora DB cluster identifier (service aurora).")
+                        help="Aurora DB cluster identifier (aws-aurora* db_types).")
     return parser
 
 
@@ -60,8 +61,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return cli_core.EXIT_USAGE
     args = build_parser().parse_args(argv)
-    return cli_core.run(args, cloud="aws", engine_map=None,
-                        resolve_credentials=resolve_credentials)
+    return cli_core.run(args, cloud="aws", resolve_credentials=resolve_credentials)
 
 
 if __name__ == "__main__":

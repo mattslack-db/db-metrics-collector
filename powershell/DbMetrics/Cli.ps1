@@ -1,7 +1,7 @@
 # Cli.ps1 — argument parsing, target building, and the main run loop.
 # Port of db_metrics/cli_core.py (run, targets_from_args, _validate_windows,
 # _collect_target) and db_metrics/cli_azure.py (single-target param shape).
-# Azure-only (no --engine legacy mapping, no AWS cloud).
+# Azure-only (no AWS cloud). Targets are selected by db_type (collector 2.0).
 
 Set-Variable -Name CliExitOk    -Value 0 -Scope Script -Option Constant -ErrorAction SilentlyContinue
 Set-Variable -Name CliExitError -Value 1 -Scope Script -Option Constant -ErrorAction SilentlyContinue
@@ -15,13 +15,12 @@ $script:SingleTargetParamMap = [ordered]@{
     ResourceGroup = 'resource_group'
     ServerName    = 'server_name'
     Database      = 'database'
-    SubEngine     = 'sub_engine'
     ClusterName   = 'cluster_name'
     InstanceName  = 'instance_name'
 }
 
-# Flags that are mutually exclusive with -Config (includes Service).
-$script:ConfigMutexFlags = @('Service') + @($script:SingleTargetParamMap.Keys)
+# Flags that are mutually exclusive with -Config (includes DbType).
+$script:ConfigMutexFlags = @('DbType') + @($script:SingleTargetParamMap.Keys)
 
 # ---------------------------------------------------------------------------
 # Get-TargetsFromArgs — pure target-list builder (port of targets_from_args).
@@ -36,9 +35,10 @@ function Get-TargetsFromArgs {
         Port of cli_core.targets_from_args (azure branch, no engine_map).
         - If -Config is present: load via Import-TargetConfig; throw if any
           single-target flag is ALSO present (mutually exclusive).
-        - Otherwise: require -Service (throw if absent); build one target
-          from -Service + identifier params + -Hours / -Interval; derive
-          name = server_name ?? instance_name ?? cluster_name ?? database ?? service.
+        - Otherwise: require -DbType (throw if absent); build one target
+          from -DbType + the platform's fixed params + identifier params +
+          -Hours / -Interval; derive
+          name = server_name ?? instance_name ?? cluster_name ?? database ?? db_type.
 
         ARRAY SAFETY: uses the comma trick (,$arr) to return the array as a
         single item so the pipeline never unrolls it — matches Import-TargetConfig.
@@ -50,7 +50,7 @@ function Get-TargetsFromArgs {
         [array] of target hashtables.
 
     .THROWS
-        System.Exception on invalid flag combinations or missing -Service.
+        System.Exception on invalid flag combinations or missing -DbType.
     #>
     [OutputType([array])]
     param([Parameter(Mandatory)][hashtable]$BoundParams)
@@ -69,12 +69,13 @@ function Get-TargetsFromArgs {
         return $loaded
     }
 
-    # Single-target path: -Service is required.
-    if (-not $BoundParams.ContainsKey('Service') -or $null -eq $BoundParams['Service']) {
-        throw "-Service is required when -Config is not specified."
+    # Single-target path: -DbType is required.
+    if (-not $BoundParams.ContainsKey('DbType') -or $null -eq $BoundParams['DbType']) {
+        throw "-DbType is required when -Config is not specified."
     }
 
-    $service  = $BoundParams['Service']
+    $dbType   = $BoundParams['DbType']
+    $metadata = Get-DbTypeMetadata -DbType $dbType
     $hours    = if ($BoundParams.ContainsKey('Hours') -and $null -ne $BoundParams['Hours']) {
                     [double]$BoundParams['Hours']
                 } else { 1.0 }
@@ -82,8 +83,9 @@ function Get-TargetsFromArgs {
                     $BoundParams['Interval']
                 } else { 'PT1M' }
 
-    # Build snake_case params from PascalCase BoundParams.
+    # Build snake_case params: the platform's fixed params, then PascalCase BoundParams.
     $params = @{}
+    $metadata['FixedParams'].Keys | ForEach-Object { $params[$_] = $metadata['FixedParams'][$_] }
     foreach ($pascalKey in $script:SingleTargetParamMap.Keys) {
         if ($BoundParams.ContainsKey($pascalKey) -and $null -ne $BoundParams[$pascalKey]) {
             $snakeKey = $script:SingleTargetParamMap[$pascalKey]
@@ -91,17 +93,17 @@ function Get-TargetsFromArgs {
         }
     }
 
-    # Derive name: server_name ?? instance_name ?? cluster_name ?? database ?? service.
+    # Derive name: server_name ?? instance_name ?? cluster_name ?? database ?? db_type.
     $name = $params['server_name'] ??
             $params['instance_name'] ??
             $params['cluster_name'] ??
             $params['database'] ??
-            $service
+            $dbType
 
     $target = [ordered]@{
         name     = $name
         cloud    = 'azure'
-        service  = $service
+        db_type  = $dbType
         hours    = $hours
         interval = $interval
         params   = $params
@@ -113,19 +115,19 @@ function Get-TargetsFromArgs {
 }
 
 # ---------------------------------------------------------------------------
-# Invoke-InventoryForTarget — internal inventory dispatch (by service).
+# Invoke-InventoryForTarget — internal inventory dispatch (by implementation).
 # ---------------------------------------------------------------------------
 
 function Invoke-InventoryForTarget {
     <#
     .SYNOPSIS
-        Dispatch to the right Get-*Inventory function for the target's service,
+        Dispatch to the right Get-*Inventory function for the target's db_type,
         then override resource_id with the ARM resource ID built by
         Get-AzureResourceId (mirrors the Python adapter's collect + resource_id
         override pattern).
 
     .PARAMETER Target
-        Target ordered-dict (keys: name, cloud, service, params, ...).
+        Target ordered-dict (keys: name, cloud, db_type, params, ...).
 
     .PARAMETER Token
         Azure bearer token.
@@ -138,7 +140,7 @@ function Invoke-InventoryForTarget {
         [Parameter(Mandatory)][string]$Token
     )
 
-    $service      = $Target['service']
+    $service      = (Get-DbTypeMetadata -DbType $Target['db_type']).Implementation
     $params       = $Target['params']
     $subscription = $params['subscription']
 
@@ -237,14 +239,14 @@ function Invoke-Run {
 
     foreach ($target in $targets) {
         try {
-            # Validate service + required params.
+            # Validate db_type + required params.
             Resolve-Provider -Target $target
 
             # Acquire token (cached per subscription+tenant).
             $subscription = $target['params']['subscription']
             $token = Get-DbToken -Subscription $subscription -Tenant $tenant
 
-            # Collect inventory via service dispatch.
+            # Collect inventory via implementation dispatch.
             $inventory  = Invoke-InventoryForTarget -Target $target -Token $token
             $resourceId = $inventory['resource_id']
 
@@ -301,7 +303,7 @@ function Invoke-Run {
             $results += [ordered]@{
                 name    = $target['name']
                 cloud   = $target['cloud']
-                service = $target['service']
+                db_type = $target['db_type']
                 error   = $errMsg
             }
             Write-Host "Target '$($target['name'])' failed: $errMsg" -ForegroundColor Red

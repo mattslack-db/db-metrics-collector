@@ -1,6 +1,6 @@
 @{
     RootModule        = 'DbMetrics.psm1'
-    ModuleVersion     = '1.0.0'
+    ModuleVersion     = '2.0.0'
     PowerShellVersion = '7.0'
     FunctionsToExport = '*'
 }

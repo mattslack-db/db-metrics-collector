@@ -1,8 +1,7 @@
 """Cloud-agnostic run engine shared by the two cloud entry points.
 
 Imports NO cloud SDK and NO cloud `auth` module at load time. Each entry point
-supplies its cloud, its optional legacy engine map, and a `resolve_credentials`
-callback; this module owns the parser scaffold, target building, foreign-cloud
+supplies its cloud and a `resolve_credentials` callback; this module owns the parser scaffold, target building, foreign-cloud
 rejection, per-target collection, output, and exit codes.
 """
 
@@ -15,14 +14,17 @@ from datetime import datetime, timezone
 
 from . import config, report
 from .models import Target
-from .providers.registry import SERVICES, build_providers
+from .platforms import DB_TYPES, check_rds_engine
+from .providers.registry import IMPLEMENTATIONS, build_providers
 from .timewindow import DEFAULT_INTERVAL, build_window, parse_iso8601_duration
 
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_ERROR = 1
 
-_AZURE_ID_FLAGS = ("subscription", "resource_group", "server_name", "database")
+_AZURE_ID_FLAGS = (
+    "subscription", "resource_group", "server_name", "database", "instance_name", "cluster_name",
+)
 _AWS_ID_FLAGS = ("profile", "region", "identifier", "cluster_identifier")
 _ID_FLAGS_BY_CLOUD = {"azure": _AZURE_ID_FLAGS, "aws": _AWS_ID_FLAGS}
 _ALL_ID_FLAGS = _AZURE_ID_FLAGS + _AWS_ID_FLAGS
@@ -58,7 +60,7 @@ def _summary_out_path() -> str:
 # --- target construction (pure) ------------------------------------------- #
 
 def _explicit_single_flags(args) -> bool:
-    if getattr(args, "service", None) is not None:
+    if getattr(args, "db_type", None) is not None:
         return True
     return any(getattr(args, flag, None) is not None for flag in _ALL_ID_FLAGS)
 
@@ -68,13 +70,13 @@ def _params_for(args, flags) -> dict:
             if getattr(args, flag, None) is not None}
 
 
-def _single_target_name(args, service: str) -> str:
+def _single_target_name(args, db_type: str) -> str:
     return (getattr(args, "server_name", None) or getattr(args, "identifier", None)
             or getattr(args, "cluster_identifier", None) or getattr(args, "database", None)
-            or service)
+            or db_type)
 
 
-def targets_from_args(args, *, cloud: str, engine_map: dict | None = None) -> list[Target]:
+def targets_from_args(args, *, cloud: str) -> list[Target]:
     """Build the target list. Pure (may read the config file); raises ValueError
     on invalid flag combinations, which run() maps to EXIT_USAGE."""
     if args.config:
@@ -83,16 +85,14 @@ def targets_from_args(args, *, cloud: str, engine_map: dict | None = None) -> li
                 "--config is mutually exclusive with single-target flags.")
         return config.load_targets(args.config)
 
-    if getattr(args, "service", None) is not None:
-        service = args.service
-    elif engine_map is not None:
-        service = engine_map[args.engine]
-    else:
-        raise ValueError("--service is required (no legacy engine default for this cloud).")
+    db_type = getattr(args, "db_type", None)
+    if db_type is None:
+        raise ValueError("--db-type is required.")
 
-    params = _params_for(args, _ID_FLAGS_BY_CLOUD[cloud])
-    target = Target(name=_single_target_name(args, service), cloud=cloud,
-                    service=service, hours=args.hours, interval=args.interval, params=params)
+    platform = DB_TYPES[db_type]
+    params = {**platform["fixed_params"], **_params_for(args, _ID_FLAGS_BY_CLOUD[cloud])}
+    target = Target(name=_single_target_name(args, db_type), cloud=platform["cloud"],
+                    db_type=db_type, hours=args.hours, interval=args.interval, params=params)
     return [target]
 
 
@@ -110,19 +110,19 @@ def reject_foreign_targets(targets: list[Target], allowed_cloud: str) -> str | N
 # --- execution ------------------------------------------------------------ #
 
 def _validate_params(targets: list[Target]) -> str | None:
-    """Return an error message if any target has an unknown service or missing
+    """Return an error message if any target has an unknown db_type or missing
     required params, else None.  Mirrors the checks in build_providers so that
     single-target flag errors surface as EXIT_USAGE instead of EXIT_ERROR."""
     for target in targets:
-        if target.service not in SERVICES:
-            known = ", ".join(sorted(SERVICES))
-            return (f"Target '{target.name}': unknown service '{target.service}'. "
-                    f"Known services: {known}")
-        required = SERVICES[target.service]["required_params"]
+        if target.db_type not in DB_TYPES:
+            known = ", ".join(sorted(DB_TYPES))
+            return (f"Target '{target.name}': unknown db_type '{target.db_type}'. "
+                    f"Known: {known}")
+        required = IMPLEMENTATIONS[target.implementation]["required_params"]
         missing = [p for p in required if not target.params.get(p)]
         if missing:
-            return (f"Target '{target.name}': missing required param(s) for service "
-                    f"'{target.service}': {', '.join(missing)}")
+            return (f"Target '{target.name}': missing required param(s) for db_type "
+                    f"'{target.db_type}': {', '.join(missing)}")
     return None
 
 
@@ -140,6 +140,8 @@ def _validate_windows(targets: list[Target]) -> str | None:
 def _collect_target(target: Target, creds, single: bool, out_override: str | None):
     source, adapter = build_providers(target, creds)
     inventory = adapter.collect(target)
+    server = (inventory or {}).get("server") or {}
+    check_rds_engine(target.db_type, server.get("engine"))
     defs = source.discover(target)
     serialized_defs = [dataclasses.asdict(d) for d in defs]
     window = build_window(target.hours)
@@ -154,9 +156,9 @@ def _collect_target(target: Target, creds, single: bool, out_override: str | Non
     return rep, path
 
 
-def run(args, *, cloud: str, engine_map: dict | None, resolve_credentials) -> int:
+def run(args, *, cloud: str, resolve_credentials) -> int:
     try:
-        targets = targets_from_args(args, cloud=cloud, engine_map=engine_map)
+        targets = targets_from_args(args, cloud=cloud)
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -192,7 +194,7 @@ def run(args, *, cloud: str, engine_map: dict | None, resolve_credentials) -> in
         except Exception as exc:  # a failing target is recorded, not fatal
             had_error = True
             results.append({"name": target.name, "cloud": target.cloud,
-                            "service": target.service, "error": str(exc)})
+                            "db_type": target.db_type, "error": str(exc)})
             print(f"Target '{target.name}' failed: {exc}", file=sys.stderr)
 
     if len(targets) > 1:

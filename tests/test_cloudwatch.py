@@ -20,7 +20,7 @@ def _make_target(dim_name: str = "DBInstanceIdentifier", dim_value: str = "mydb"
     return Target(
         name="test-db",
         cloud="aws",
-        service="rds",
+        db_type="aws-rds",
         params={"dimension_name": dim_name, "dimension_value": dim_value},
     )
 

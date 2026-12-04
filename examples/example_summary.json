@@ -3,18 +3,18 @@
     {
       "name": "prod-pg",
       "cloud": "azure",
-      "service": "postgres-flexible",
       "metric_count": 6,
       "error_count": 0,
-      "status": "ok"
+      "status": "ok",
+      "db_type": "azure-flexible"
     },
     {
       "name": "prod-rds",
       "cloud": "aws",
-      "service": "rds",
       "metric_count": 6,
       "error_count": 0,
-      "status": "ok"
+      "status": "ok",
+      "db_type": "aws-rds"
     }
   ],
   "target_count": 2,

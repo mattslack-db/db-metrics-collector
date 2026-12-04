@@ -3,7 +3,7 @@ from db_metrics.providers.base import MetricDef, MetricSeries
 
 
 def test_target_defaults_and_params():
-    t = Target(name="a", cloud="azure", service="postgres-flexible",
+    t = Target(name="a", cloud="azure", db_type="azure-flexible",
                hours=6.0, interval="PT5M", params={"server_name": "s"})
     assert t.params["server_name"] == "s"
     assert t.hours == 6.0

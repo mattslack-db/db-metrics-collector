@@ -10,6 +10,10 @@ range.
 It is cloud-agnostic, reads JSON only (no cloud SDK, no database connection), and
 adds no required dependency: charts ride behind the optional `[report]` extra.
 
+Version 2.0 reads collector **2.0** reports (`schema_version: 2`, with `db_type` and
+`source_engine`); a 1.x report (with `service`) is skipped with a message asking to
+re-collect it with collector 2.0. Output headers name the source by its `db_type`.
+
 ---
 
 ## Where it fits

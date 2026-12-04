@@ -7,6 +7,10 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from .platforms import DB_TYPES
+
+SCHEMA_VERSION = 2
+
 
 def _serialize_metric(m: Any) -> dict:
     """Convert a metric entry to a plain dict.
@@ -31,9 +35,9 @@ def build_report(
 ) -> dict:
     """Assemble the full JSON-serializable report.
 
-    Emits ``collected_at``, ``name``, ``cloud``, ``service``,
-    ``resource_scope``, ``window``, ``inventory``, ``metric_definitions``,
-    ``metrics``.  Each metric entry is serialized to a plain dict via
+    Emits ``schema_version``, ``collected_at``, ``name``, ``source_engine``,
+    ``db_type``, ``cloud``, ``resource_scope``, ``window``, ``inventory``,
+    ``metric_definitions``, ``metrics``.  Each metric entry is serialized to a plain dict via
     :func:`_serialize_metric`.
     """
     inventory = inventory or {}
@@ -49,10 +53,12 @@ def build_report(
 
     serialized_metrics = [_serialize_metric(m) for m in metrics]
     return {
+        "schema_version": SCHEMA_VERSION,
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "name": target.name,
+        "source_engine": DB_TYPES[target.db_type]["source_engine"],
+        "db_type": target.db_type,
         "cloud": target.cloud,
-        "service": target.service,
         "resource_scope": resource_scope,
         "window": window_dict,
         "inventory": inventory,
@@ -86,8 +92,7 @@ def render_console_summary(report: dict) -> str:
     lines: list[str] = []
     server = report["inventory"].get("server", {})
 
-    # Tolerate new-path reports: derive header from cloud·service when engine_label absent.
-    label = report.get("engine_label") or f"{report.get('cloud', '?')} · {report.get('service', '?')}"
+    label = report.get("engine_label") or f"{report.get('cloud', '?')} · {report.get('db_type', '?')}"
 
     # Guard optional flexible-server fields.
     sku = server.get("sku") or {}
@@ -147,7 +152,7 @@ def build_summary(reports: list[dict]) -> dict:
 
     Each target entry contains:
     - ``name`` — from report (may be None for legacy reports)
-    - ``cloud``, ``service`` — from report (fall back to "?")
+    - ``cloud``, ``db_type`` — from report (fall back to "?")
     - ``metric_count`` — number of entries in ``report["metrics"]``
     - ``error_count`` — metrics entries with a truthy "error" key
     - ``status`` — "error" | "partial" | "ok"
@@ -172,7 +177,7 @@ def build_summary(reports: list[dict]) -> dict:
             {
                 "name": rep.get("name"),
                 "cloud": rep.get("cloud") or "?",
-                "service": rep.get("service") or "?",
+                "db_type": rep.get("db_type") or "?",
                 "metric_count": metric_count,
                 "error_count": error_count,
                 "status": status,
@@ -191,7 +196,7 @@ def render_summary_table(summary: dict) -> str:
     """Return a human-readable table of per-target summary rows."""
     col_name = 30
     col_cloud = 8
-    col_service = 16
+    col_db_type = 22
     col_metrics = 8
     col_errors = 7
     col_status = 8
@@ -199,7 +204,7 @@ def render_summary_table(summary: dict) -> str:
     header = (
         f"  {'NAME':<{col_name}}"
         f"{'CLOUD':<{col_cloud}}"
-        f"{'SERVICE':<{col_service}}"
+        f"{'DB_TYPE':<{col_db_type}}"
         f"{'METRICS':>{col_metrics}}"
         f"{'ERRORS':>{col_errors}}"
         f"  {'STATUS':<{col_status}}"
@@ -212,7 +217,7 @@ def render_summary_table(summary: dict) -> str:
         line = (
             f"  {name:<{col_name}}"
             f"{t.get('cloud', '?'):<{col_cloud}}"
-            f"{t.get('service', '?'):<{col_service}}"
+            f"{t.get('db_type', '?'):<{col_db_type}}"
             f"{t.get('metric_count', 0):>{col_metrics}}"
             f"{t.get('error_count', 0):>{col_errors}}"
             f"  {t.get('status', '?'):<{col_status}}"

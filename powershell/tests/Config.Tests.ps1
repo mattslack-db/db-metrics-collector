@@ -16,7 +16,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -34,7 +34,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'single'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -53,7 +53,7 @@ Describe 'Import-TargetConfig' {
                     @{
                         name = 't1'
                         cloud = 'azure'
-                        service = 'postgres-flexible'
+                        db_type = 'azure-flexible'
                         subscription = 'sub-1'
                         resource_group = 'rg-1'
                         server_name = 'pg-server'
@@ -61,7 +61,7 @@ Describe 'Import-TargetConfig' {
                     @{
                         name = 't2'
                         cloud = 'azure'
-                        service = 'mysql-flexible'
+                        db_type = 'azure-mysql-flexible'
                         subscription = 'sub-1'
                         resource_group = 'rg-1'
                         server_name = 'mysql-server'
@@ -85,7 +85,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     server_name = 'pg-server'
                 })
             } | ConvertTo-Json
@@ -105,7 +105,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'override-sub'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -123,7 +123,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     hours = 2
                     interval = 'PT5M'
                     subscription = 'sub-1'
@@ -137,7 +137,7 @@ Describe 'Import-TargetConfig' {
             $result = Import-TargetConfig -Path $testFile
             $result[0].name | Should -Be 'my-pg'
             $result[0].cloud | Should -Be 'azure'
-            $result[0].service | Should -Be 'postgres-flexible'
+            $result[0].db_type | Should -Be 'azure-flexible'
             $result[0].hours | Should -Be 2
             $result[0].interval | Should -Be 'PT5M'
             $result[0].params['subscription'] | Should -Be 'sub-1'
@@ -149,7 +149,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -166,7 +166,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -184,7 +184,7 @@ Describe 'Import-TargetConfig' {
             $json = @{
                 targets = @(@{
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -195,10 +195,26 @@ Describe 'Import-TargetConfig' {
             { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*name*"
         }
 
-        It 'throws when cloud is missing' {
+        It 'defaults cloud to azure when it is missing' {
             $json = @{
                 targets = @(@{
                     name = 'my-pg'
+                    db_type = 'azure-flexible'
+                    subscription = 'sub-1'
+                    resource_group = 'rg-1'
+                    server_name = 'pg-server'
+                })
+            } | ConvertTo-Json
+            Set-Content -Path $testFile -Value $json
+
+            $result = Import-TargetConfig -Path $testFile
+            $result[0].cloud | Should -Be 'azure'
+        }
+
+        It "rejects the 1.x 'service' key" {
+            $json = @{
+                targets = @(@{
+                    name = 'old'
                     service = 'postgres-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
@@ -207,10 +223,10 @@ Describe 'Import-TargetConfig' {
             } | ConvertTo-Json
             Set-Content -Path $testFile -Value $json
 
-            { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*cloud*"
+            { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*replaced by 'db_type'*"
         }
 
-        It 'throws when service is missing' {
+        It 'throws when db_type is missing' {
             $json = @{
                 targets = @(@{
                     name = 'my-pg'
@@ -222,7 +238,7 @@ Describe 'Import-TargetConfig' {
             } | ConvertTo-Json
             Set-Content -Path $testFile -Value $json
 
-            { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*service*"
+            { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*db_type*"
         }
 
         It 'error names the target when missing required field' {
@@ -249,13 +265,13 @@ Describe 'Import-TargetConfig' {
         }
     }
 
-    Context 'Validation: Unknown service' {
-        It 'throws when service is unknown' {
+    Context 'Validation: Unknown db_type' {
+        It 'throws when db_type is unknown' {
             $json = @{
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'unknown-service'
+                    db_type = 'unknown-service'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -266,12 +282,12 @@ Describe 'Import-TargetConfig' {
             { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*unknown-service*"
         }
 
-        It 'unknown service error names the target' {
+        It 'unknown db_type error names the target' {
             $json = @{
                 targets = @(@{
                     name = 'my-target'
                     cloud = 'azure'
-                    service = 'unknown-service'
+                    db_type = 'unknown-service'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -282,12 +298,12 @@ Describe 'Import-TargetConfig' {
             { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*my-target*"
         }
 
-        It 'unknown service error lists known services' {
+        It 'unknown db_type error lists known db_types' {
             $json = @{
                 targets = @(@{
                     name = 'my-target'
                     cloud = 'azure'
-                    service = 'nope'
+                    db_type = 'nope'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -295,17 +311,17 @@ Describe 'Import-TargetConfig' {
             } | ConvertTo-Json
             Set-Content -Path $testFile -Value $json
 
-            { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*postgres-flexible*"
+            { Import-TargetConfig -Path $testFile } | Should -Throw -ExpectedMessage "*azure-flexible*"
         }
     }
 
     Context 'Validation: Cloud mismatch' {
-        It 'throws when cloud does not match service' {
+        It 'throws when cloud does not match db_type' {
             $json = @{
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'aws'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -321,7 +337,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-target'
                     cloud = 'aws'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'pg-server'
@@ -339,7 +355,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                 })
@@ -354,7 +370,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-cosmos'
                     cloud = 'azure'
-                    service = 'cosmos-postgres'
+                    db_type = 'azure-cosmos-postgres'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                 })
@@ -369,7 +385,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-sql'
                     cloud = 'azure'
-                    service = 'sql-database'
+                    db_type = 'azure-sql-database'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                     server_name = 'sql-server'
@@ -385,7 +401,7 @@ Describe 'Import-TargetConfig' {
                 targets = @(@{
                     name = 'my-pg'
                     cloud = 'azure'
-                    service = 'postgres-flexible'
+                    db_type = 'azure-flexible'
                     subscription = 'sub-1'
                     resource_group = 'rg-1'
                 })
@@ -417,7 +433,7 @@ Describe 'Import-TargetConfig' {
     }
 
     Context 'Complex scenarios' {
-        It 'handles all 6 Azure services' {
+        It 'handles all 6 Azure db_types' {
             $json = @{
                 defaults = @{
                     subscription = 'default-sub'
@@ -427,40 +443,39 @@ Describe 'Import-TargetConfig' {
                     @{
                         name = 'postgres'
                         cloud = 'azure'
-                        service = 'postgres-flexible'
+                        db_type = 'azure-flexible'
                         server_name = 'pg'
                     },
                     @{
                         name = 'mysql'
                         cloud = 'azure'
-                        service = 'mysql-flexible'
+                        db_type = 'azure-mysql-flexible'
                         server_name = 'my'
                     },
                     @{
                         name = 'cosmos'
                         cloud = 'azure'
-                        service = 'cosmos-postgres'
+                        db_type = 'azure-cosmos-postgres'
                         cluster_name = 'cos'
                     },
                     @{
                         name = 'sql-db'
                         cloud = 'azure'
-                        service = 'sql-database'
+                        db_type = 'azure-sql-database'
                         server_name = 'sql'
                         database = 'db'
                     },
                     @{
                         name = 'sql-mi'
                         cloud = 'azure'
-                        service = 'sql-managed-instance'
+                        db_type = 'azure-sql-mi'
                         instance_name = 'sqlmi'
                     },
                     @{
                         name = 'single'
                         cloud = 'azure'
-                        service = 'single-server'
+                        db_type = 'azure-single'
                         server_name = 'single'
-                        sub_engine = 'postgres'
                     }
                 )
             } | ConvertTo-Json
@@ -468,8 +483,8 @@ Describe 'Import-TargetConfig' {
 
             $result = Import-TargetConfig -Path $testFile
             $result.Count | Should -Be 6
-            $result[0].service | Should -Be 'postgres-flexible'
-            $result[5].service | Should -Be 'single-server'
+            $result[0].db_type | Should -Be 'azure-flexible'
+            $result[5].db_type | Should -Be 'azure-single'
         }
     }
 }

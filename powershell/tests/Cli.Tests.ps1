@@ -56,9 +56,9 @@ BeforeAll {
 
 Describe 'Get-TargetsFromArgs' {
 
-    It 'builds a single target from Service + identifier params' {
+    It 'builds a single target from DbType + identifier params' {
         $p = @{
-            Service       = 'postgres-flexible'
+            DbType        = 'azure-flexible'
             Subscription  = 'sub-1'
             ResourceGroup = 'rg-1'
             ServerName    = 'pg-server'
@@ -66,7 +66,7 @@ Describe 'Get-TargetsFromArgs' {
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets | Should -HaveCount 1
         $targets[0]['name']                     | Should -Be 'pg-server'
-        $targets[0]['service']                  | Should -Be 'postgres-flexible'
+        $targets[0]['db_type']                  | Should -Be 'azure-flexible'
         $targets[0]['cloud']                    | Should -Be 'azure'
         $targets[0]['params']['subscription']   | Should -Be 'sub-1'
         $targets[0]['params']['resource_group'] | Should -Be 'rg-1'
@@ -74,58 +74,64 @@ Describe 'Get-TargetsFromArgs' {
     }
 
     It 'returns exactly one target for a single-target input (array-safety)' {
-        $p = @{ Service = 'postgres-flexible' }
+        $p = @{ DbType = 'azure-flexible' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets.Count | Should -Be 1
     }
 
     It 'derives name from server_name' {
-        $p = @{ Service = 'postgres-flexible'; ServerName = 'myserver' }
+        $p = @{ DbType = 'azure-flexible'; ServerName = 'myserver' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets[0]['name'] | Should -Be 'myserver'
     }
 
     It 'derives name from instance_name when no server_name present' {
-        $p = @{ Service = 'sql-managed-instance'; InstanceName = 'my-mi' }
+        $p = @{ DbType = 'azure-sql-mi'; InstanceName = 'my-mi' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets[0]['name'] | Should -Be 'my-mi'
     }
 
     It 'derives name from cluster_name when server_name and instance_name are absent' {
-        $p = @{ Service = 'cosmos-postgres'; ClusterName = 'my-cluster' }
+        $p = @{ DbType = 'azure-cosmos-postgres'; ClusterName = 'my-cluster' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets[0]['name'] | Should -Be 'my-cluster'
     }
 
-    It 'falls back to service as name when no identifier flag provided' {
-        $p = @{ Service = 'postgres-flexible' }
+    It 'falls back to db_type as name when no identifier flag provided' {
+        $p = @{ DbType = 'azure-flexible' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
-        $targets[0]['name'] | Should -Be 'postgres-flexible'
+        $targets[0]['name'] | Should -Be 'azure-flexible'
+    }
+
+    It 'gives azure-single its fixed PostgreSQL sub_engine' {
+        $p = @{ DbType = 'azure-single'; ServerName = 'old-pg' }
+        $targets = @(Get-TargetsFromArgs -BoundParams $p)
+        $targets[0]['params']['sub_engine'] | Should -Be 'postgresql'
     }
 
     It 'applies default hours = 1.0 when Hours is absent' {
-        $p = @{ Service = 'postgres-flexible' }
+        $p = @{ DbType = 'azure-flexible' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets[0]['hours'] | Should -Be 1.0
     }
 
     It 'applies default interval = PT1M when Interval is absent' {
-        $p = @{ Service = 'postgres-flexible' }
+        $p = @{ DbType = 'azure-flexible' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets[0]['interval'] | Should -Be 'PT1M'
     }
 
     It 'honors explicit Hours and Interval' {
-        $p = @{ Service = 'postgres-flexible'; Hours = 6.0; Interval = 'PT5M' }
+        $p = @{ DbType = 'azure-flexible'; Hours = 6.0; Interval = 'PT5M' }
         $targets = @(Get-TargetsFromArgs -BoundParams $p)
         $targets[0]['hours']    | Should -Be 6.0
         $targets[0]['interval'] | Should -Be 'PT5M'
     }
 
-    It 'throws when -Config is combined with -Service (mutually exclusive)' {
+    It 'throws when -Config is combined with -DbType (mutually exclusive)' {
         $cfgPath = Join-Path $TestDrive 'x.json'
         Set-Content $cfgPath '{}'
-        $p = @{ Config = $cfgPath; Service = 'postgres-flexible' }
+        $p = @{ Config = $cfgPath; DbType = 'azure-flexible' }
         { Get-TargetsFromArgs -BoundParams $p } | Should -Throw -ExpectedMessage '*mutually exclusive*'
     }
 
@@ -136,17 +142,17 @@ Describe 'Get-TargetsFromArgs' {
         { Get-TargetsFromArgs -BoundParams $p } | Should -Throw -ExpectedMessage '*mutually exclusive*'
     }
 
-    It 'throws when -Service is absent and -Config is not provided' {
+    It 'throws when -DbType is absent and -Config is not provided' {
         $p = @{ Subscription = 'sub-1' }
-        { Get-TargetsFromArgs -BoundParams $p } | Should -Throw -ExpectedMessage '*-Service*'
+        { Get-TargetsFromArgs -BoundParams $p } | Should -Throw -ExpectedMessage '*-DbType*'
     }
 
     It 'loads targets from a valid config file' {
         $cfgPath = Join-Path $TestDrive 'multi.json'
         $json = @{
             targets = @(
-                @{ name = 't1'; cloud = 'azure'; service = 'postgres-flexible'; subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'pg1' },
-                @{ name = 't2'; cloud = 'azure'; service = 'mysql-flexible';    subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'my1' }
+                @{ name = 't1'; cloud = 'azure'; db_type = 'azure-flexible'; subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'pg1' },
+                @{ name = 't2'; cloud = 'azure'; db_type = 'azure-mysql-flexible';    subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'my1' }
             )
         } | ConvertTo-Json -Depth 5
         Set-Content $cfgPath $json
@@ -197,7 +203,7 @@ Describe 'Invoke-Run' {
             Mock -ModuleName DbMetrics Get-FlexibleInventory { return $script:FakeInventory }
 
             $p = @{
-                Service       = 'postgres-flexible'
+                DbType        = 'azure-flexible'
                 Subscription  = 'sub-1'
                 ResourceGroup = 'rg-1'
                 ServerName    = 'pg-server'
@@ -215,7 +221,7 @@ Describe 'Invoke-Run' {
 
             $outPath = Join-Path $script:TestWorkDir 'custom-report.json'
             $p = @{
-                Service       = 'postgres-flexible'
+                DbType        = 'azure-flexible'
                 Subscription  = 'sub-1'
                 ResourceGroup = 'rg-1'
                 ServerName    = 'pg-server'
@@ -231,7 +237,7 @@ Describe 'Invoke-Run' {
             Mock -ModuleName DbMetrics Get-FlexibleInventory { return $script:FakeInventory }
 
             $p = @{
-                Service       = 'postgres-flexible'
+                DbType        = 'azure-flexible'
                 Subscription  = 'sub-1'
                 ResourceGroup = 'rg-1'
                 ServerName    = 'pg-server'
@@ -246,10 +252,10 @@ Describe 'Invoke-Run' {
 
     Context 'Usage errors (exit code 2)' {
 
-        It 'returns 2 when -Config and -Service are both present' {
+        It 'returns 2 when -Config and -DbType are both present' {
             $cfgPath = Join-Path $script:TestWorkDir 'cfg.json'
             Set-Content $cfgPath '{}'
-            $p = @{ Config = $cfgPath; Service = 'postgres-flexible' }
+            $p = @{ Config = $cfgPath; DbType = 'azure-flexible' }
             Invoke-Run -BoundParams $p | Should -Be 2
         }
 
@@ -260,14 +266,14 @@ Describe 'Invoke-Run' {
             Invoke-Run -BoundParams $p | Should -Be 2
         }
 
-        It 'returns 2 when -Service is absent and -Config is not set' {
+        It 'returns 2 when -DbType is absent and -Config is not set' {
             $p = @{ Subscription = 'sub-1'; ResourceGroup = 'rg-1'; ServerName = 'pg-server' }
             Invoke-Run -BoundParams $p | Should -Be 2
         }
 
         It 'returns 2 when -Interval is not a valid ISO-8601 duration' {
             $p = @{
-                Service       = 'postgres-flexible'
+                DbType        = 'azure-flexible'
                 Subscription  = 'sub-1'
                 ResourceGroup = 'rg-1'
                 ServerName    = 'pg-server'
@@ -279,7 +285,7 @@ Describe 'Invoke-Run' {
 
         It 'returns 2 when Hours is zero' {
             $p = @{
-                Service       = 'postgres-flexible'
+                DbType        = 'azure-flexible'
                 Subscription  = 'sub-1'
                 ResourceGroup = 'rg-1'
                 ServerName    = 'pg-server'
@@ -291,7 +297,7 @@ Describe 'Invoke-Run' {
 
         It 'returns 2 when Hours is negative' {
             $p = @{
-                Service       = 'postgres-flexible'
+                DbType        = 'azure-flexible'
                 Subscription  = 'sub-1'
                 ResourceGroup = 'rg-1'
                 ServerName    = 'pg-server'
@@ -322,7 +328,7 @@ Describe 'Invoke-Run' {
                     @{
                         name           = 'failing-target'
                         cloud          = 'azure'
-                        service        = 'postgres-flexible'
+                        db_type        = 'azure-flexible'
                         subscription   = 'sub-1'
                         resource_group = 'rg-1'
                         server_name    = 'fail-server'
@@ -330,7 +336,7 @@ Describe 'Invoke-Run' {
                     @{
                         name           = 'ok-target'
                         cloud          = 'azure'
-                        service        = 'mysql-flexible'
+                        db_type        = 'azure-mysql-flexible'
                         subscription   = 'sub-1'
                         resource_group = 'rg-1'
                         server_name    = 'ok-server'
@@ -363,8 +369,8 @@ Describe 'Invoke-Run' {
             $cfgPath = Join-Path $script:TestWorkDir 'multi.json'
             $json = @{
                 targets = @(
-                    @{ name = 'target-1'; cloud = 'azure'; service = 'postgres-flexible'; subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'pg1' },
-                    @{ name = 'target-2'; cloud = 'azure'; service = 'mysql-flexible';    subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'my1' }
+                    @{ name = 'target-1'; cloud = 'azure'; db_type = 'azure-flexible'; subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'pg1' },
+                    @{ name = 'target-2'; cloud = 'azure'; db_type = 'azure-mysql-flexible';    subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'my1' }
                 )
             } | ConvertTo-Json -Depth 5
             Set-Content $cfgPath $json
@@ -383,8 +389,8 @@ Describe 'Invoke-Run' {
             $cfgPath = Join-Path $script:TestWorkDir 'multi2.json'
             $json = @{
                 targets = @(
-                    @{ name = 'target-a'; cloud = 'azure'; service = 'postgres-flexible'; subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'pga' },
-                    @{ name = 'target-b'; cloud = 'azure'; service = 'mysql-flexible';    subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'myb' }
+                    @{ name = 'target-a'; cloud = 'azure'; db_type = 'azure-flexible'; subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'pga' },
+                    @{ name = 'target-b'; cloud = 'azure'; db_type = 'azure-mysql-flexible';    subscription = 'sub-1'; resource_group = 'rg-1'; server_name = 'myb' }
                 )
             } | ConvertTo-Json -Depth 5
             Set-Content $cfgPath $json

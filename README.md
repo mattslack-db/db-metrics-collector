@@ -24,19 +24,31 @@ Output: console summary (latest / avg / max per metric) plus JSON reports
 (`metrics_<name>_<timestamp>.json` per target; `summary_<timestamp>.json` for 
 multi-target runs).
 
-## Supported services
+## Supported platforms
 
-**Azure** (6 services):
-- `postgres-flexible` — Azure Database for PostgreSQL Flexible Server
-- `mysql-flexible` — Azure Database for MySQL Flexible Server
-- `cosmos-postgres` — Cosmos DB for PostgreSQL
-- `sql-database` — Azure SQL Database
-- `sql-managed-instance` — Azure SQL Managed Instance
-- `single-server` — Azure Database for PostgreSQL/MySQL Single Server
+Version 2.0 selects the source with one `--db-type` (PowerShell `-DbType`). The values are
+the Lakebase Toolkit's
+assessment vocabulary, so a report lines up with the assessment of the same server.
 
-**AWS** (2 services):
-- `rds` — RDS DB instances
-- `aurora` — Aurora DB clusters
+| `--db-type` | Platform | Collector |
+|---|---|---|
+| `azure-flexible` | Azure Database for PostgreSQL Flexible Server | PowerShell or Python |
+| `azure-single` | Azure Database for PostgreSQL Single Server | PowerShell or Python |
+| `azure-cosmos-postgres` | Azure Cosmos DB for PostgreSQL | PowerShell or Python |
+| `azure-mysql-flexible` | Azure Database for MySQL Flexible Server | PowerShell or Python |
+| `azure-sql-database` | Azure SQL Database | PowerShell or Python |
+| `azure-sql-mi` | Azure SQL Managed Instance | PowerShell or Python |
+| `aws-rds` | Amazon RDS for PostgreSQL | Python |
+| `aws-rds-mysql` | Amazon RDS for MySQL | Python |
+| `aws-rds-mariadb` | Amazon RDS for MariaDB | Python |
+| `aws-rds-sqlserver` | Amazon RDS for SQL Server | Python |
+| `aws-rds-oracle` | Amazon RDS for Oracle | Python |
+| `aws-aurora` | Amazon Aurora PostgreSQL | Python |
+| `aws-aurora-mysql` | Amazon Aurora MySQL | Python |
+
+On RDS and Aurora the collector checks the instance's engine against `--db-type` and stops
+with a message naming both if they disagree. Azure Single Server for MySQL (retired) is no
+longer supported.
 
 ## Workflow
 
@@ -118,7 +130,7 @@ Two executables (also runnable as `python -m db_metrics.cli_azure` / `python -m 
 
 ```bash
 db-metrics-azure \
-  --service postgres-flexible \
+  --db-type azure-flexible \
   --subscription <SUB_GUID_OR_NAME> \
   --resource-group <RG> \
   --server-name <SERVER_NAME> \
@@ -128,7 +140,7 @@ db-metrics-azure \
 Example (PostgreSQL Flexible Server):
 ```bash
 db-metrics-azure \
-  --service postgres-flexible \
+  --db-type azure-flexible \
   --subscription my-subscription \
   --resource-group my-resource-group \
   --server-name my-postgres-server \
@@ -138,12 +150,15 @@ db-metrics-azure \
 SQL Database (requires `--database`):
 ```bash
 db-metrics-azure \
-  --service sql-database \
+  --db-type azure-sql-database \
   --subscription <SUB> \
   --resource-group <RG> \
   --server-name <SQL_SERVER> \
   --database <DB_NAME>
 ```
+
+Use `--instance-name` for a managed instance (`azure-sql-mi`) and `--cluster-name` for Cosmos
+DB for PostgreSQL (`azure-cosmos-postgres`).
 
 ### Azure multi-target via config
 
@@ -162,14 +177,14 @@ Config file format:
   "targets": [
     {
       "name": "prod-postgres",
-      "service": "postgres-flexible",
+      "db_type": "azure-flexible",
       "subscription": "<sub-id>",
       "resource_group": "prod",
       "server_name": "prod-pg-01"
     },
     {
       "name": "prod-mysql",
-      "service": "mysql-flexible",
+      "db_type": "azure-mysql-flexible",
       "subscription": "<sub-id>",
       "resource_group": "prod",
       "server_name": "prod-mysql-01",
@@ -185,19 +200,20 @@ Config file format:
 config (env vars or default profile). See the
 [`db-metrics-aws` guide](docs/guides/db-metrics-aws.md) for details.
 
-RDS DB instance:
+RDS DB instance (`aws-rds`, or `aws-rds-mysql`, `aws-rds-mariadb`, `aws-rds-sqlserver`,
+`aws-rds-oracle`):
 ```bash
 db-metrics-aws \
-  --service rds \
+  --db-type aws-rds \
   --profile <AWS_PROFILE> \
   --region <REGION> \
   --identifier <DB_INSTANCE_ID>
 ```
 
-Aurora DB cluster:
+Aurora DB cluster (`aws-aurora`, or `aws-aurora-mysql`):
 ```bash
 db-metrics-aws \
-  --service aurora \
+  --db-type aws-aurora \
   --profile <AWS_PROFILE> \
   --region <REGION> \
   --cluster-identifier <CLUSTER_ID>
@@ -221,10 +237,12 @@ db-metrics-aws \
 Example:
 ```json
 {
+  "schema_version": 2,
   "collected_at": "2026-01-15T10:30:45Z",
   "name": "prod-postgres",
+  "source_engine": "postgres",
+  "db_type": "azure-flexible",
   "cloud": "azure",
-  "service": "postgres-flexible",
   "resource_scope": "/subscriptions/.../resourceGroups/.../providers/...",
   "window": {
     "start": "2026-01-15T09:30:45Z",
@@ -249,6 +267,21 @@ See [`examples/`](examples/) for complete, current-schema samples:
 - `example_report.json` — a single-target collector report (Azure PG Flexible Server)
 - `example_report_aws_rds.json` — a second report (AWS RDS), for multi-cloud/fleet examples
 - `example_summary.json` — the multi-target summary output
+
+## Migrating from 1.x
+
+- `--service` (PowerShell `-Service`, `-SubEngine`) is replaced by `--db-type` (`-DbType`);
+  see [Supported platforms](#supported-platforms). In a config file, `service` becomes
+  `db_type`, and `cloud` is optional (the `db_type` implies it). A config that still uses
+  `service` is refused with a message.
+- Reports carry `schema_version: 2`, `source_engine` and `db_type`, and no `service`.
+- `db-metrics-recommend` 2.0 reads 2.0 reports only; re-collect 1.x reports.
+- New platforms: `azure-cosmos-postgres` (`--cluster-name`), `aws-rds-mariadb`,
+  `aws-rds-oracle`; `--instance-name` for `azure-sql-mi`.
+
+The same reports can be uploaded on an assessment's **Sizing** tab in the
+Lakebase Toolkit, which ships
+this collector.
 
 ## Recommender
 
@@ -288,7 +321,7 @@ Common options:
 ```
 ────────────────────────────────────────────────────────────
   Server : prod-pg
-  Cloud  : azure / postgres-flexible
+  Cloud  : azure / azure-flexible
   Source : Standard_D4ds_v5  [4 vCPU / 16.0 GB]
   Observed:
     CPU  avg=35.0%  peak=70.0%
@@ -347,11 +380,12 @@ db_metrics/
 ├── cli_core.py      Cloud-agnostic run engine (parser, target building, collection)
 ├── config.py        Multi-target config file parsing
 ├── models.py        Target dataclass
+├── platforms.py     db_type registry (2.0): source engine, cloud, implementation
 ├── timewindow.py    ISO-8601 duration + window helpers (pure)
 ├── summarize.py     Summarization + granularity selection (pure)
 ├── report.py        Report assembly, console rendering, JSON output
 ├── providers/
-│   ├── registry.py  Service registry: (cloud, service) -> providers
+│   ├── registry.py  Implementation registry: provider code path -> providers
 │   ├── base.py      Provider protocols
 │   ├── azure/       Azure collector implementations
 │   └── aws/         AWS collector implementations

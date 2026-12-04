@@ -16,7 +16,7 @@ from db_metrics.recommend import render_html as rh
 
 
 def _row() -> Row:
-    rep = Report("p.json", {"metrics": [], "inventory": {}}, "prod-pg", "azure", "postgres-flexible")
+    rep = Report("p.json", {"metrics": [], "inventory": {}}, "prod-pg", "azure", "azure-flexible", "postgres", "postgres-flexible")
     return Row(
         rep,
         Capacity(4, 16, "Standard_D4ds_v5", True),
@@ -40,7 +40,7 @@ def test_iops_signals_produce_chart_without_error(tmp_path: pytest.TempPathFacto
     pytest.importorskip("matplotlib")
     import os
     report = load_report(fx("azure_pg.json"))
-    cap = capacity_for(report.cloud, report.service, report.data.get("inventory") or {})
+    cap = capacity_for(report.cloud, report.implementation, report.data.get("inventory") or {})
     signals = canonical_signals(report)
     rec = recommend(cap, signals)
     # azure_pg.json carries iops data — verify it reached drivers via the real path
@@ -79,7 +79,7 @@ def _row_with_points() -> Row:
             {"timestamp": "2026-09-07T14:00:00+00:00", "average": 60.0},
         ]}]},
     ]
-    rep = Report("p.json", {"metrics": metrics, "inventory": {}}, "prod-pg", "azure", "postgres-flexible")
+    rep = Report("p.json", {"metrics": metrics, "inventory": {}}, "prod-pg", "azure", "azure-flexible", "postgres", "postgres-flexible")
     return Row(
         rep,
         Capacity(4, 16, "Standard_D4ds_v5", True),

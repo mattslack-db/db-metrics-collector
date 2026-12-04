@@ -4,7 +4,7 @@ BeforeAll {
     # ---------------------------------------------------------------------------
     # Shared fixtures
     # ---------------------------------------------------------------------------
-    $script:Target = @{ name = 'test-server'; cloud = 'azure'; service = 'postgres-flexible' }
+    $script:Target = @{ name = 'test-server'; cloud = 'azure'; db_type = 'azure-flexible' }
     $script:Scope  = '/subscriptions/00000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/test-server'
     $script:Inv    = @{
         server                 = @{
@@ -37,7 +37,7 @@ Describe 'Build-Report' {
 
         [array]$keys = $report.Keys
         $expected = @(
-            'collected_at', 'name', 'cloud', 'service', 'resource_scope',
+            'schema_version', 'collected_at', 'name', 'source_engine', 'db_type', 'cloud', 'resource_scope',
             'window', 'inventory', 'metric_definitions', 'metrics'
         )
         $keys | Should -Be $expected
@@ -93,7 +93,7 @@ Describe 'Build-Report' {
 
         $report.name    | Should -Be 'test-server'
         $report.cloud   | Should -Be 'azure'
-        $report.service | Should -Be 'postgres-flexible'
+        $report.db_type | Should -Be 'azure-flexible'
     }
 
     It 'sets resource_scope' {
@@ -120,7 +120,7 @@ Describe 'Build-Report' {
 Describe 'Build-Summary' {
 
     It 'status is ok when no errors' {
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'postgres-flexible'; metrics = @() }
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'azure-flexible'; metrics = @() }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].status  | Should -Be 'ok'
         $summary.error_target_count | Should -Be 0
@@ -128,7 +128,7 @@ Describe 'Build-Summary' {
 
     It 'status is partial when a metric has a truthy error' {
         $m   = [ordered]@{ name = 'm1'; error = 'Connection refused' }
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'postgres-flexible'
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'azure-flexible'
                            metrics = @($m) }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].status      | Should -Be 'partial'
@@ -137,7 +137,7 @@ Describe 'Build-Summary' {
     }
 
     It 'status is error when report has truthy top-level error' {
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'postgres-flexible'
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'azure-flexible'
                            metrics = @(); error = 'Auth failed' }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].status  | Should -Be 'error'
@@ -146,22 +146,22 @@ Describe 'Build-Summary' {
 
     It 'top-level error takes precedence over metric errors' {
         $m   = [ordered]@{ name = 'm1'; error = 'metric error' }
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'postgres-flexible'
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'azure-flexible'
                            metrics = @($m); error = 'top-level error' }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].status | Should -Be 'error'
     }
 
     It 'targets is array even with 1 report' {
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'postgres-flexible'; metrics = @() }
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'azure-flexible'; metrics = @() }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets.GetType().IsArray | Should -Be $true
         $summary.targets.Count             | Should -Be 1
     }
 
     It 'counts error_target_count correctly with mixed statuses' {
-        $rep1 = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'svc1'; metrics = @() }
-        $rep2 = [ordered]@{ name = 'srv2'; cloud = 'azure'; service = 'svc2'
+        $rep1 = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'svc1'; metrics = @() }
+        $rep2 = [ordered]@{ name = 'srv2'; cloud = 'azure'; db_type = 'svc2'
                             metrics = @(); error = 'oops' }
         $summary = Build-Summary -Reports @($rep1, $rep2)
         $summary.error_target_count | Should -Be 1
@@ -172,20 +172,20 @@ Describe 'Build-Summary' {
         $rep = [ordered]@{ name = 'srv1'; metrics = @() }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].cloud   | Should -Be '?'
-        $summary.targets[0].service | Should -Be '?'
+        $summary.targets[0].db_type | Should -Be '?'
     }
 
     It 'counts metric_count and error_count correctly' {
         $m1  = [ordered]@{ name = 'm1'; error = $null }
         $m2  = [ordered]@{ name = 'm2'; error = 'err' }
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'svc'; metrics = @($m1, $m2) }
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'svc'; metrics = @($m1, $m2) }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].metric_count | Should -Be 2
         $summary.targets[0].error_count  | Should -Be 1
     }
 
     It 'metric_count is 0 and error_count is 0 for an ERROR record with no metrics key' {
-        $rep = [ordered]@{ name = 'x'; cloud = 'azure'; service = 'postgres-flexible'; error = 'boom' }
+        $rep = [ordered]@{ name = 'x'; cloud = 'azure'; db_type = 'azure-flexible'; error = 'boom' }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].metric_count   | Should -Be 0
         $summary.targets[0].error_count    | Should -Be 0
@@ -195,7 +195,7 @@ Describe 'Build-Summary' {
 
     It 'metric_count is 1 for a single-metric report (array-unroll regression)' {
         $m   = [ordered]@{ name = 'cpu_percent'; error = $null }
-        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'postgres-flexible'
+        $rep = [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'azure-flexible'
                            metrics = @($m) }
         $summary = Build-Summary -Reports @($rep)
         $summary.targets[0].metric_count | Should -Be 1
@@ -326,11 +326,11 @@ Describe 'Format-ConsoleSummary' {
         $output | Should -Not -Match 'dim series'
     }
 
-    It 'contains === header, --- separator, cloud·service and server name' {
+    It 'contains === header, --- separator, cloud·db_type and server name' {
         $output = Format-ConsoleSummary -Report $script:FullReport
         $output | Should -Match '={70}'
         $output | Should -Match '-{70}'
-        $output | Should -Match 'azure · postgres-flexible'
+        $output | Should -Match 'azure · azure-flexible'
         $output | Should -Match 'test-server'
     }
 
@@ -350,7 +350,7 @@ Describe 'Format-ConsoleSummary' {
                                      version = '14'; minor_version = '2'
                                      state = 'Ready' }
                          parameters = @(); parameters_non_default = @() }
-        $rep = Build-Report -Target @{ name = 'bare'; cloud = 'azure'; service = 'sql-database' } `
+        $rep = Build-Report -Target @{ name = 'bare'; cloud = 'azure'; db_type = 'azure-sql-database' } `
             -ResourceScope '/id' -Inventory $minimalInv -Definitions @() -Metrics @() `
             -Window $script:Window -Interval 'PT1M'
         { Format-ConsoleSummary -Report $rep } | Should -Not -Throw
@@ -371,7 +371,7 @@ Describe 'Format-SummaryTable' {
     It 'contains Targets: footer' {
         $summary = [ordered]@{
             targets = @(
-                [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'pg'
+                [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'pg'
                             metric_count = 5; error_count = 0; status = 'ok' }
             )
             target_count = 1
@@ -384,9 +384,9 @@ Describe 'Format-SummaryTable' {
     It 'contains each target name' {
         $summary = [ordered]@{
             targets = @(
-                [ordered]@{ name = 'server-alpha'; cloud = 'azure'; service = 'pg'
+                [ordered]@{ name = 'server-alpha'; cloud = 'azure'; db_type = 'pg'
                             metric_count = 5; error_count = 0; status = 'ok' }
-                [ordered]@{ name = 'server-beta';  cloud = 'azure'; service = 'pg'
+                [ordered]@{ name = 'server-beta';  cloud = 'azure'; db_type = 'pg'
                             metric_count = 3; error_count = 1; status = 'partial' }
             )
             target_count = 2
@@ -400,9 +400,9 @@ Describe 'Format-SummaryTable' {
     It 'shows Not OK count' {
         $summary = [ordered]@{
             targets = @(
-                [ordered]@{ name = 'srv1'; cloud = 'azure'; service = 'pg'
+                [ordered]@{ name = 'srv1'; cloud = 'azure'; db_type = 'pg'
                             metric_count = 2; error_count = 0; status = 'ok' }
-                [ordered]@{ name = 'srv2'; cloud = 'azure'; service = 'pg'
+                [ordered]@{ name = 'srv2'; cloud = 'azure'; db_type = 'pg'
                             metric_count = 2; error_count = 1; status = 'partial' }
             )
             target_count = 2
@@ -434,7 +434,7 @@ Describe 'Write-ReportJson' {
         $parsed = Get-Content -Raw $script:TmpFile | ConvertFrom-Json
 
         $expectedKeys = @(
-            'collected_at', 'name', 'cloud', 'service', 'resource_scope',
+            'schema_version', 'collected_at', 'name', 'source_engine', 'db_type', 'cloud', 'resource_scope',
             'window', 'inventory', 'metric_definitions', 'metrics'
         )
         foreach ($key in $expectedKeys) {
@@ -452,7 +452,7 @@ Describe 'Write-ReportJson' {
 
         $parsed.name    | Should -Be 'test-server'
         $parsed.cloud   | Should -Be 'azure'
-        $parsed.service | Should -Be 'postgres-flexible'
+        $parsed.db_type | Should -Be 'azure-flexible'
     }
 
     It 'file ends with a newline (last byte is LF 0x0A)' {

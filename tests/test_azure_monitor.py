@@ -26,7 +26,7 @@ class _FakeClient:
 
 def test_azure_source_discovers_and_queries():
     src = AzureMonitorSource(_FakeClient())
-    t = Target(name="a", cloud="azure", service="postgres-flexible",
+    t = Target(name="a", cloud="azure", db_type="azure-flexible",
                params={"resource_id": "/rid"})
     defs = src.discover(t)
     assert defs[0].name == "cpu_percent"
@@ -59,7 +59,7 @@ class _FakeClientWithError:
 def test_azure_source_query_fallback_on_dimension_filter_error():
     """When the dimension-filter query fails, the source retries with filter=None."""
     src = AzureMonitorSource(_FakeClientWithError())
-    t = Target(name="b", cloud="azure", service="postgres-flexible",
+    t = Target(name="b", cloud="azure", db_type="azure-flexible",
                params={"resource_id": "/rid2"})
     defs = src.discover(t)
     assert defs[0].name == "disk_iops"
@@ -87,7 +87,7 @@ class _FakeClientAllFail:
 def test_azure_source_records_error_when_both_queries_fail():
     """When both the filtered and unfiltered queries fail, the series records an error."""
     src = AzureMonitorSource(_FakeClientAllFail())
-    t = Target(name="c", cloud="azure", service="postgres-flexible",
+    t = Target(name="c", cloud="azure", db_type="azure-flexible",
                params={"resource_id": "/rid3"})
     defs = src.discover(t)
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)

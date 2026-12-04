@@ -67,7 +67,7 @@ def format_server(row: Row) -> str:
     # Header
     lines.append(f"{'─' * 60}")
     lines.append(f"  Server : {rep.display_name}")
-    lines.append(f"  Cloud  : {rep.cloud} / {rep.service}")
+    lines.append(f"  Cloud  : {rep.cloud} / {rep.db_type}")
 
     # Source SKU
     vcpu_str = _fmt_cu(cap.vcpu)

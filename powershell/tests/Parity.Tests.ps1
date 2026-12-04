@@ -377,7 +377,7 @@ Describe 'Schema+value parity against canonical fixture' {
         $target = @{
             name    = 'pg-server'
             cloud   = 'azure'
-            service = 'postgres-flexible'
+            db_type = 'azure-flexible'
         }
         $window = @{
             Start = $script:WindowStart
@@ -399,7 +399,7 @@ Describe 'Schema+value parity against canonical fixture' {
     }
 
     It 'top-level key set equals the canonical 9 keys' {
-        $expectedKeys = @('collected_at','name','cloud','service','resource_scope','window','inventory','metric_definitions','metrics')
+        $expectedKeys = @('schema_version','collected_at','name','source_engine','db_type','cloud','resource_scope','window','inventory','metric_definitions','metrics')
         $actualKeys   = @($script:ActualReport.Keys)
 
         $missing = $expectedKeys | Where-Object { $_ -notin $actualKeys }
@@ -454,14 +454,14 @@ Describe 'Schema+value parity against canonical fixture' {
         $t = $targets[0]
         $t.Keys | Should -Contain 'name'
         $t.Keys | Should -Contain 'cloud'
-        $t.Keys | Should -Contain 'service'
+        $t.Keys | Should -Contain 'db_type'
         $t.Keys | Should -Contain 'metric_count'
         $t.Keys | Should -Contain 'error_count'
         $t.Keys | Should -Contain 'status'
 
         $t['name']         | Should -Be 'pg-server'
         $t['cloud']        | Should -Be 'azure'
-        $t['service']      | Should -Be 'postgres-flexible'
+        $t['db_type']      | Should -Be 'azure-flexible'
         $t['metric_count'] | Should -Be 2
         $t['error_count']  | Should -Be 0
         $t['status']       | Should -Be 'ok'
